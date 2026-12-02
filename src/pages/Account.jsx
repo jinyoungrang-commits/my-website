@@ -14,6 +14,21 @@ export function Account({ signup = false }) {
   const [reset, setReset] = useState(false);
   const title = signup ? "회원가입" : "로그인";
   const recovery = IS_HOSTED && new URLSearchParams(window.location.search).get("recovery") === "1";
+  const startAsGuest = IS_HOSTED && !account && !signup && !reset && !recovery;
+
+  async function enterAsGuest() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await request("/api/account/guest", {});
+      setAccount(result.account);
+      navigate(state?.returnTo || "/lab", { replace: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -51,13 +66,23 @@ export function Account({ signup = false }) {
     <>
       <Header />
       <main className="narrow page-main">
-        <h1>{recovery || reset ? "비밀번호 재설정" : account ? "내 계정" : title}</h1>
+        <h1>{recovery || reset ? "비밀번호 재설정" : account?.guest ? "게스트 이용 중" : account ? "내 계정" : title}</h1>
         <form className="card stack-form account-form" onSubmit={submit}>
+          {startAsGuest && (
+            <>
+              <button type="button" className="button lime" disabled={busy || account === undefined} onClick={enterAsGuest}>
+                회원가입 없이 시작하기
+              </button>
+              <p className="muted">게스트로 참여한 팀방은 이 브라우저에 접속 상태가 남아 있는 동안 다시 열 수 있어요.</p>
+            </>
+          )}
           {recovery && account ? (
             <Field label="새 비밀번호">
               <input name="password" type="password" required minLength={8} maxLength={128}
                 autoComplete="new-password" />
             </Field>
+          ) : account?.guest ? (
+            <p className="muted">게스트 이용을 종료하면 이 브라우저에서 참여한 팀방을 다시 열 수 없어요.</p>
           ) : account ? (
             <>
               <p>{account.name}님</p>
@@ -83,7 +108,8 @@ export function Account({ signup = false }) {
           {message && <p role="status">{message}</p>}
           <button className="button lime" disabled={busy || account === undefined}>
             {busy || account === undefined ? "처리 중…" : recovery && account ? "새 비밀번호 저장"
-              : reset ? "재설정 이메일 보내기" : account ? "로그아웃" : title}
+              : reset ? "재설정 이메일 보내기" : account?.guest ? "게스트 이용 종료"
+              : account ? "로그아웃" : title}
           </button>
           {IS_HOSTED && !signup && !account && !recovery && (
             <button type="button" className="underlined" onClick={() => {

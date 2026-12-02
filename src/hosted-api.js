@@ -10,7 +10,13 @@ const redirectUrl = () => new URL("/", location.origin).href;
 const recoveryUrl = () => new URL("/?recovery=1", location.origin).href;
 
 function account(user) {
-  return user ? { id: user.id, email: user.email, name: user.user_metadata?.name || user.email } : null;
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.is_anonymous ? "게스트" : user.user_metadata?.name || user.email,
+    guest: user.is_anonymous === true,
+  };
 }
 
 export async function hostedRequest(path, input) {
@@ -34,6 +40,16 @@ export async function hostedRequest(path, input) {
   if (path === "/api/account/login") {
     const { data, error } = await client.auth.signInWithPassword(input);
     if (error) throw new Error("이메일, 비밀번호 또는 이메일 인증 상태를 확인해 주세요.");
+    sessionStorage.removeItem(pendingInvite);
+    return { account: account(data.user) };
+  }
+  if (path === "/api/account/guest") {
+    const current = await client.auth.getSession();
+    if (current.error) throw current.error;
+    const existing = current.data.session?.user;
+    if (existing) return { account: account(existing) };
+    const { data, error } = await client.auth.signInAnonymously();
+    if (error) throw new Error("게스트로 접속하지 못했어요. 잠시 후 다시 시도해 주세요.");
     sessionStorage.removeItem(pendingInvite);
     return { account: account(data.user) };
   }
