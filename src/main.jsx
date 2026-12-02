@@ -51,7 +51,7 @@ export function Header({ landing = false }) {
         {landing ? (
           <nav aria-label="메인 메뉴">
             {accountLink}
-            <button className="text-button" onClick={() => open("contact")}>
+            <button className={IS_HOSTED ? "landing-contact" : "text-button"} onClick={() => open("contact")}>
               문의하기
             </button>
             <a
@@ -65,9 +65,9 @@ export function Header({ landing = false }) {
             >
               다가치 소개
             </a>
-            <Link className="button lime" to="/lab">
+            {!IS_HOSTED && <Link className="button lime" to="/lab">
               팀 생성하기 <Arrow />
-            </Link>
+            </Link>}
           </nav>
         ) : (
           <nav className="lab-actions" aria-label="실험실 메뉴">

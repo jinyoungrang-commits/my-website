@@ -71,6 +71,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     if (accountTeams) {
       const found = await membership(accountId, teamId);
       if (!found) fail("초대 코드로 팀방에 먼저 입장해 주세요.", 403);
+      if (found.revoked_at) fail("이 팀방의 접근 권한이 해제됐어요.", 403);
       return found;
     }
     const token = (req.headers.authorization || "").replace(/^Bearer /, "");
@@ -209,6 +210,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         );
       const team = store ? row.data : JSON.parse(row.data);
       const prior = accountTeams ? await membership(accountId, team.id) : null;
+      if (prior?.revoked_at) fail("이 팀방의 접근 권한이 해제됐어요.", 403);
       const professor = code === team.professorCode;
       if (prior && (!store || prior.kind !== "professor" ||
           team.professorRequests?.[accountId]?.status === "approved"))
@@ -284,6 +286,20 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       fail("지원하지 않는 요청이에요.", 405);
     if (auth.kind === "professor") fail("교수님은 열람만 할 수 있어요.", 403);
     const me = team.members.find((m) => m.id === auth.member_id);
+    if (store && action === "removemember") {
+      if (auth.kind !== "leader") fail("팀장만 팀원을 내보낼 수 있어요.", 403);
+      const removed = team.members.find((member) => member.id === input.memberId && !member.leader);
+      if (!removed) fail("내보낼 팀원을 찾을 수 없어요.", 404);
+      team.members = team.members.filter((member) => member.id !== removed.id);
+      team.formerMembers ||= [];
+      team.formerMembers.push({ id: removed.id, name: removed.name });
+      team.tasks.forEach((task) => {
+        if (task.assigneeId === removed.id && task.status !== "done") task.assigneeId = null;
+      });
+      team.memberCode = "M-" + randomHex(8).toUpperCase();
+      await store.removeMember(team, accountId, removed.id);
+      return view(team, auth, accountId);
+    }
     if (store && ["recovery", "invites", "professor"].includes(action)) {
       if (auth.kind !== "leader") fail("팀장만 변경할 수 있어요.", 403);
       if (action === "recovery") {
@@ -322,6 +338,8 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       if (!me.preferences.length) fail("먼저 선호하는 일을 선택해 주세요.");
       const loads = Object.fromEntries(team.members.map((m) => [m.id, 0]));
       team.tasks.forEach((task) => {
+        if (task.status === "done" && team.formerMembers?.some((member) => member.id === task.assigneeId))
+          return;
         const preferred = team.members.filter((m) =>
           m.preferences.includes(task.category),
         );
@@ -346,10 +364,12 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
           task.title = text(input.title, "할 일", 150);
         if (input.date !== undefined) task.date = date(input.date);
         if (input.assigneeId !== undefined && auth.kind === "leader") {
-          if (!team.members.some((m) => m.id === input.assigneeId))
+          if (input.assigneeId !== task.assigneeId && !team.members.some((m) => m.id === input.assigneeId))
             fail("담당자를 확인해 주세요.");
           task.assigneeId = input.assigneeId;
         }
+        if (task.status !== "done" && team.formerMembers?.some((member) => member.id === task.assigneeId))
+          task.assigneeId = null;
       } else {
         if (team.tasks.length >= 200)
           fail("할 일을 200개까지 등록할 수 있어요.");

@@ -514,6 +514,13 @@ input[type="checkbox"]:disabled {
   font-size: 19px;
   font-weight: 600;
 }
+.landing-contact {
+  color: inherit;
+  font: inherit;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
 .landing-header .button {
   font-size: 19px;
   padding: 15px 25px;
@@ -576,6 +583,8 @@ input[type="checkbox"]:disabled {
 .hero-actions {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 31px;
   margin-top: 43px;
   font-size: 20px;
@@ -587,6 +596,10 @@ input[type="checkbox"]:disabled {
   min-width: 237px;
   padding-inline: 32px;
   justify-content: space-between;
+}
+.hero-actions button.button {
+  justify-content: center;
+  text-align: center;
 }
 .hero-bottom {
   display: flex;
@@ -2274,6 +2287,9 @@ input[type="checkbox"]:disabled {
     min-height: 55px;
     min-width: 170px;
     padding: 14px 22px;
+  }
+  .hero-actions button.button {
+    min-width: 0;
   }
   .hero-bottom {
     font-size: 11px;

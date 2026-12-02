@@ -41,7 +41,9 @@ export function Landing() {
               <span className="highlight">더 가치 있는</span> 팀플
             </h1>
             <p className="hero-description">
-              역할과 마감일을 한눈에 보고, 결과물과 과정을 함께 남겨요.
+              {IS_HOSTED
+                ? "할 일을 나누고 진행 기록을 공유해요. 회원가입 없이 시작할 수 있어요."
+                : "역할과 마감일을 한눈에 보고, 결과물과 과정을 함께 남겨요."}
             </p>
             <div className="hero-actions">
               {IS_HOSTED ? (
@@ -53,12 +55,12 @@ export function Landing() {
               ) : <Link to="/lab" className="button dark">
                 팀 생성하기 <Arrow />
               </Link>}
-              <button
+              {!IS_HOSTED && <button
                 className="underlined"
                 onClick={() => open("contact")}
               >
                 문의하기
-              </button>
+              </button>}
             </div>
             <ErrorText>{startError}</ErrorText>
           </div>

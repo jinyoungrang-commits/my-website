@@ -609,6 +609,11 @@ function TaskForm({ team, me, leader, mutate, busy, onDone }) {
     </form>
   );
 }
+function assigneeName(team, id) {
+  return team.members.find((member) => member.id === id)?.name ??
+    team.formerMembers?.find((member) => member.id === id)?.name;
+}
+
 function TaskOverview({ team }) {
   return (
     <div className="task-overview">
@@ -619,7 +624,7 @@ function TaskOverview({ team }) {
               {t.status === "done" ? "✓" : "·"} {t.title}
             </span>
             <small>
-              {team.members.find((m) => m.id === t.assigneeId)?.name ||
+              {assigneeName(team, t.assigneeId) ||
                 "배정 전"}{" "}
               · {t.date}
             </small>
@@ -655,6 +660,9 @@ function TaskEdit({ task, team, mutate, busy }) {
           name="assigneeId"
           defaultValue={task.assigneeId || team.members[0].id}
         >
+          {team.formerMembers?.some((member) => member.id === task.assigneeId) && (
+            <option value={task.assigneeId}>{assigneeName(team, task.assigneeId)} (이전 팀원)</option>
+          )}
           {team.members.map((m) => (
             <option value={m.id} key={m.id}>
               {m.name}
@@ -778,7 +786,7 @@ function TeamCalendar({ team }) {
               <li key={t.id}>
                 {t.title}{" "}
                 <small>
-                  {team.members.find((m) => m.id === t.assigneeId)?.name}
+                  {assigneeName(team, t.assigneeId)}
                 </small>
               </li>
             ))}
@@ -884,7 +892,8 @@ function Activity({ team, me, readonly, mutate, busy }) {
     </div>
   );
 }
-function Members({ team, me, readonly, mutate, busy }) {
+function Members({ team, me, leader, readonly, mutate, busy }) {
+  const [removing, setRemoving] = useState(null);
   async function submit(e) {
     e.preventDefault();
     await mutate(
@@ -911,6 +920,22 @@ function Members({ team, me, readonly, mutate, busy }) {
                 {team.activities.filter((a) => a.authorId === member.id).length}
                 개
               </p>
+              {IS_HOSTED && leader && !member.leader && (
+                removing === member.id ? (
+                  <div className="stack-form">
+                    <p className="helper">팀방 접근을 해제하고 기존 팀원 초대 링크를 만료시켜요. 활동 기록은 남아요.</p>
+                    <div className="action-row compact">
+                      <button className="button small dark" disabled={busy} onClick={async () => {
+                        const result = await mutate("removemember", { memberId: member.id }, "팀원을 내보냈어요.");
+                        if (result) setRemoving(null);
+                      }}>내보내기 확인</button>
+                      <button className="button small outline" disabled={busy} onClick={() => setRemoving(null)}>취소</button>
+                    </div>
+                  </div>
+                ) : <button className="button small outline" disabled={busy} onClick={() => setRemoving(member.id)}>
+                  팀원 내보내기
+                </button>
+              )}
             </article>
           ))}
         </div>
