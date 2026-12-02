@@ -4,6 +4,7 @@ const root = Deno.env.get("SUPABASE_URL");
 const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 const site = "https://dagachi-campus.constanttortoise.chatgpt.site";
+const inquiryAlertUrl = Deno.env.get("DAGACHI_INQUIRY_WEBHOOK");
 const randomHex = (size) => Array.from(crypto.getRandomValues(new Uint8Array(size)),
   (byte) => byte.toString(16).padStart(2, "0")).join("");
 const hashToken = async (token) => Array.from(
@@ -83,10 +84,30 @@ function storage() {
       if (!result) fail("복구 코드가 정확한지 확인해 주세요. 이미 이 팀의 팀원이라면 새 브라우저에서 시도해 주세요.", 404);
       return result;
     },
-    async submit(id, data) {
-      await rest("dagachi_inquiries", {}, "POST", { id, data });
+    async submit(id, data, accountId) {
+      const accepted = await rest("rpc/dagachi_submit_inquiry", {}, "POST", {
+        p_id: id, p_account: accountId, p_data: data,
+      });
+      if (!accepted) fail("문의가 연속으로 접수됐어요. 잠시 후 다시 시도해 주세요.", 429);
+      if (inquiryAlertUrl) EdgeRuntime.waitUntil(notifyInquiry());
     },
   };
+}
+
+async function notifyInquiry() {
+  try {
+    const result = await fetch(inquiryAlertUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: "다가치에 새 문의가 접수됐어요. 운영 대시보드의 dagachi_inquiries 테이블에서 확인해 주세요.",
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!result.ok) console.error("Dagachi inquiry alert failed", result.status);
+  } catch {
+    console.error("Dagachi inquiry alert could not be delivered");
+  }
 }
 
 Deno.serve(async (req) => {
@@ -109,7 +130,7 @@ Deno.serve(async (req) => {
           .includes(req.headers.get("apikey")))
       fail("사이트에서 다시 요청해 주세요.", 401);
     let uid;
-    if (path !== "/api/submissions" && path !== "/api/health") {
+    if (path !== "/api/health") {
       const authorization = req.headers.get("authorization");
       if (!authorization?.startsWith("Bearer ")) fail("로그인해 주세요.", 401);
       const account = await fetch(new URL("/auth/v1/user", root), {

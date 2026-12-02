@@ -26,6 +26,9 @@ export function Lab() {
   const [roomsError, setRoomsError] = useState("");
   const [recovering, setRecovering] = useState(false);
   const [recoveryError, setRecoveryError] = useState("");
+  const [params] = useSearchParams();
+  const mine = IS_HOSTED && params.get("view") === "mine";
+  const [roomsLoading, setRoomsLoading] = useState(IS_HOSTED);
   const navigate = useNavigate();
   async function recover(event) {
     event.preventDefault();
@@ -46,7 +49,8 @@ export function Lab() {
     let cancelled = false;
     request("/api/teams")
       .then((result) => { if (!cancelled) setRooms(result.rooms); })
-      .catch((error) => { if (!cancelled) setRoomsError(error.message); });
+      .catch((error) => { if (!cancelled) setRoomsError(error.message); })
+      .finally(() => { if (!cancelled) setRoomsLoading(false); });
     return () => { cancelled = true; };
   }, []);
   function pickImage(e) {
@@ -70,7 +74,7 @@ export function Lab() {
       <Header />
       <main className="narrow page-main lab-home">
         <span className="pill lime eyebrow-pill">DAGACHI LAB</span>
-        <h1>새 팀플을 시작해요.</h1>
+        <h1>{mine ? "내 팀방" : "새 팀플을 시작해요."}</h1>
         <p className="intro">
           팀 이름과 프로젝트 주제만 정하면 바로 초대할 수 있어요.
         </p>
@@ -83,6 +87,9 @@ export function Lab() {
           </Link>
         </div>
         <ErrorText>{roomsError}</ErrorText>
+        {mine && !roomsLoading && !roomsError && !rooms.length && (
+          <p className="notice">아직 참여한 팀방이 없어요. 새 팀을 만들거나 초대 코드로 참여해 보세요.</p>
+        )}
         {IS_HOSTED && (
           <details className="notice">
             <summary>팀장 권한 복구</summary>

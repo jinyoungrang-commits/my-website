@@ -1,11 +1,31 @@
-import React from "react";
-import { Link } from "react-router-dom";
+import React, { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { MessageCircle, Users, Check } from "lucide-react";
-import { Header, Footer, Arrow, useUI } from "../main";
-import { logoUrl } from "../config";
+import { Header, Footer, Arrow, ErrorText, useUI } from "../main";
+import { IS_HOSTED, logoUrl } from "../config";
+import { request } from "../api";
 
 export function Landing() {
-  const { open } = useUI();
+  const { open, account, setAccount } = useUI();
+  const navigate = useNavigate();
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
+
+  async function openTeam(path) {
+    setStarting(true);
+    setStartError("");
+    try {
+      if (!account) {
+        const result = await request("/api/account/guest", {});
+        setAccount(result.account);
+      }
+      navigate(path);
+    } catch (error) {
+      setStartError(error.message);
+    } finally {
+      setStarting(false);
+    }
+  }
   return (
     <>
       <Header landing />
@@ -24,9 +44,15 @@ export function Landing() {
               역할과 마감일을 한눈에 보고, 결과물과 과정을 함께 남겨요.
             </p>
             <div className="hero-actions">
-              <Link to="/lab" className="button dark">
+              {IS_HOSTED ? (
+                <>
+                  <button className="button dark" disabled={starting} onClick={() => openTeam("/lab/new")}>새 팀 만들기</button>
+                  <button className="button outline" disabled={starting} onClick={() => openTeam("/lab/join")}>초대 코드로 참여</button>
+                  <button className="underlined" disabled={starting} onClick={() => openTeam("/lab?view=mine")}>내 팀방</button>
+                </>
+              ) : <Link to="/lab" className="button dark">
                 팀 생성하기 <Arrow />
-              </Link>
+              </Link>}
               <button
                 className="underlined"
                 onClick={() => open("contact")}
@@ -34,6 +60,7 @@ export function Landing() {
                 문의하기
               </button>
             </div>
+            <ErrorText>{startError}</ErrorText>
           </div>
           <div className="hero-bottom">
             <span>다 같이 해서 더 가치 있는 팀플</span>

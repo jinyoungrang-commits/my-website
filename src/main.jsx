@@ -11,7 +11,7 @@ import {
 } from "react-router-dom";
 import { X, ArrowUpRight } from "lucide-react";
 import { request } from "./api";
-import { IS_BROWSER_DEMO, USE_HASH_ROUTING, logoUrl } from "./config";
+import { IS_BROWSER_DEMO, IS_HOSTED, USE_HASH_ROUTING, logoUrl } from "./config";
 import { Landing } from "./pages/Landing";
 import { Lab, Join, NewTeam, Plan } from "./pages/Lab";
 import { Team } from "./pages/Team";
@@ -158,6 +158,7 @@ export function ErrorText({ children }) {
 }
 
 function Modal({ kind, close }) {
+  const { account, setAccount } = useUI();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
@@ -198,6 +199,10 @@ function Modal({ kind, close }) {
     setError("");
     const values = Object.fromEntries(new FormData(e.currentTarget));
     try {
+      if (IS_HOSTED && !account) {
+        const result = await request("/api/account/guest", {});
+        setAccount(result.account);
+      }
       await request("/api/submissions", {
         ...values,
         consent: values.consent === "on",

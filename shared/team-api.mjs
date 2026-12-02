@@ -262,7 +262,8 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         fail("이메일 주소를 확인해 주세요.");
       if (!input.consent) fail("개인정보 수집 동의가 필요해요.");
       if (store) {
-        await store.submit(id(), data);
+        if (input.consent !== true) fail("개인정보 수집 동의가 필요해요.");
+        await store.submit(id(), data, accountId);
         return { ok: true };
       }
       db.prepare("INSERT INTO submissions VALUES (?, ?, ?, ?)").run(
