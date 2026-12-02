@@ -17,13 +17,30 @@ import {
   useUI,
 } from "../main";
 import { request, remember, savedRooms, sampleTasks, localDate } from "../api";
-import { IS_BROWSER_DEMO } from "../config";
+import { IS_BROWSER_DEMO, IS_HOSTED } from "../config";
 
 export function Lab() {
   const [image, setImage] = useState(null);
   const [imageError, setImageError] = useState("");
   const [rooms, setRooms] = useState(() => IS_BROWSER_DEMO ? savedRooms() : []);
   const [roomsError, setRoomsError] = useState("");
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
+  const navigate = useNavigate();
+  async function recover(event) {
+    event.preventDefault();
+    const code = new FormData(event.currentTarget).get("code");
+    setRecovering(true);
+    setRecoveryError("");
+    try {
+      const room = await request("/api/recover", { code });
+      navigate(`/lab/team/${room.id}?tab=invite`);
+    } catch (error) {
+      setRecoveryError(error.message);
+    } finally {
+      setRecovering(false);
+    }
+  }
   useEffect(() => {
     if (IS_BROWSER_DEMO) return;
     let cancelled = false;
@@ -66,6 +83,18 @@ export function Lab() {
           </Link>
         </div>
         <ErrorText>{roomsError}</ErrorText>
+        {IS_HOSTED && (
+          <details className="notice">
+            <summary>팀장 권한 복구</summary>
+            <form className="stack-form" onSubmit={recover}>
+              <Field label="팀장 복구 코드">
+                <input name="code" required maxLength={50} autoComplete="off" />
+              </Field>
+              <ErrorText>{recoveryError}</ErrorText>
+              <button className="button small outline" disabled={recovering}>팀방 복구하기</button>
+            </form>
+          </details>
+        )}
         {rooms.length > 0 && (
           <section className="recent-rooms">
             <h3>참여한 팀방 다시 열기</h3>
@@ -366,6 +395,7 @@ export function Join() {
     inviteCode.startsWith("P-") ? "professor" : "member",
   );
   const [code, setCode] = useState(inviteCode);
+  const [verification, setVerification] = useState("");
   useEffect(() => {
     setCode(inviteCode);
     setKind(inviteCode.startsWith("P-") ? "professor" : "member");
@@ -380,6 +410,7 @@ export function Join() {
     e.preventDefault();
     setBusy(true);
     setError("");
+    setVerification("");
     const name = new FormData(e.currentTarget).get("name");
     try {
       const cleanedCode = code.trim().toUpperCase();
@@ -390,6 +421,10 @@ export function Join() {
             : "팀원용 초대 코드(M-)를 입력해 주세요.",
         );
       const result = await request("/api/join", { code: cleanedCode, name, consent });
+      if (result.pending) {
+        setVerification(result.verification);
+        return;
+      }
       remember(result);
       navigate(`/lab/team/${result.team.id}`);
     } catch (err) {
@@ -479,8 +514,8 @@ export function Join() {
               placeholder={professor ? "P-..." : "M-..."}
             />
           </Field>
-          {!professor && (
-            <Field label="내 이름">
+          {(!professor || IS_HOSTED) && (
+            <Field label={professor ? "교수님 이름" : "내 이름"}>
               <input
                 name="name"
                 className="name-input"
@@ -493,11 +528,17 @@ export function Join() {
           )}
           {!professor && <Consent checked={consent} onChange={setConsent} />}
           <ErrorText>{error}</ErrorText>
+          {verification && (
+            <p role="status" className="notice">
+              확인 번호 <strong>{verification}</strong>를 팀장에게 직접 알려주세요.
+              팀장이 승인한 뒤 아래 버튼을 다시 누르면 열람할 수 있어요.
+            </p>
+          )}
           <button
             className="button lime"
             disabled={busy || !code || (!professor && !consent)}
           >
-            {busy ? "입장 중…" : professor ? "팀방 열람하기" : "팀방 입장하기"}{" "}
+            {busy ? "입장 중…" : professor ? (IS_HOSTED ? "열람 요청·확인" : "팀방 열람하기") : "팀방 입장하기"}{" "}
             <Arrow />
           </button>
         </form>

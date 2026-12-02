@@ -80,6 +80,8 @@ export async function hostedRequest(path, input) {
     ...(input === undefined ? {} : { body: JSON.stringify(input) }),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "요청을 완료하지 못했어요.");
+  if (!response.ok) throw Object.assign(
+    new Error(result.error || "요청을 완료하지 못했어요."), { status: response.status },
+  );
   return result;
 }

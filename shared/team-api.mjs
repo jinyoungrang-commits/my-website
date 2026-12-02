@@ -8,6 +8,8 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
   const preferences = ["자료조사", "아이디어", "PPT", "발표", "상관없음"];
   const id = () => randomHex(10);
   const hash = hashToken;
+  const inviteLifetime = 7 * 24 * 60 * 60 * 1000;
+  const newExpiry = () => new Date(Date.now() + inviteLifetime).toISOString();
   const text = (value, name, max = 200, optional = false) => {
     if (
       typeof value !== "string" ||
@@ -78,9 +80,23 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     if (!found) fail("초대 코드로 팀방에 다시 입장해 주세요.", 401);
     return found;
   }
-  function view(team, auth) {
+  function view(team, auth, accountId) {
+    if (store && auth.kind === "professor" &&
+        team.professorRequests?.[accountId]?.status !== "approved")
+      fail("팀장 승인이 필요해요. 교수님용 초대 링크에서 열람을 요청해 주세요.", 403);
     const result = structuredClone(team);
     const leader = auth.kind === "leader";
+    delete result.recoveryHash;
+    if (store) {
+      if (leader) {
+        result.inviteExpiresAt ||= new Date(Date.parse(team.createdAt) + inviteLifetime).toISOString();
+        result.professorRequests = Object.entries(team.professorRequests || {})
+          .map(([account, request]) => ({ account, ...request }));
+      } else {
+        delete result.professorRequests;
+        delete result.inviteExpiresAt;
+      }
+    }
     if (!leader) {
       delete result.memberCode;
       delete result.professorCode;
@@ -124,6 +140,12 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
   }
   async function api(req, pathname, input, accountId) {
     if (pathname === "/api/health") return { ok: true };
+    if (store && pathname === "/api/recover" && req.method === "POST") {
+      if (!accountId) fail("먼저 게스트로 시작하거나 로그인해 주세요.", 401);
+      const code = text(input.code, "팀장 복구 코드", 50).toUpperCase();
+      if (!/^R-[A-F0-9]{48}$/.test(code)) fail("팀장 복구 코드를 확인해 주세요.");
+      return { id: await store.recover(accountId, await hash(code)) };
+    }
     if (accountTeams && (pathname === "/api/join" || /^\/api\/teams(?:\/|$)/.test(pathname))) {
       if (!accountId) fail("팀방을 사용하려면 로그인해 주세요.", 401);
       if (pathname === "/api/teams" && req.method === "GET") {
@@ -153,6 +175,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         example: !!input.example,
         memberCode: "M-" + randomHex(8).toUpperCase(),
         professorCode: "P-" + randomHex(8).toUpperCase(),
+        ...(store ? { inviteExpiresAt: newExpiry() } : {}),
         members: [
           {
             id: memberId,
@@ -186,8 +209,31 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         );
       const team = store ? row.data : JSON.parse(row.data);
       const prior = accountTeams ? await membership(accountId, team.id) : null;
-      if (prior) return { team: view(team, prior) };
       const professor = code === team.professorCode;
+      if (prior && (!store || prior.kind !== "professor" ||
+          team.professorRequests?.[accountId]?.status === "approved"))
+        return { team: view(team, prior, accountId) };
+      if (store && Date.now() >= (team.inviteExpiresAt
+          ? Date.parse(team.inviteExpiresAt) : Date.parse(team.createdAt) + inviteLifetime))
+        fail("초대가 만료됐어요. 팀장에게 새 초대를 받아 주세요.", 410);
+      if (store && professor) {
+        team.professorRequests ||= {};
+        const previous = team.professorRequests[accountId];
+        if (previous?.status === "revoked")
+          fail("열람 권한이 해제되었어요. 팀장에게 문의해 주세요.", 403);
+        if (previous?.status === "pending")
+          return { pending: true, verification: previous.verification };
+        if (Object.keys(team.professorRequests).length >= 30)
+          fail("교수님 열람 요청이 너무 많아요. 팀장에게 문의해 주세요.", 409);
+        const verification = randomHex(4).toUpperCase();
+        team.professorRequests[accountId] = {
+          name: text(input.name, "교수님 이름", 40), verification, status: "pending",
+        };
+        if (prior) await save(team);
+        else await store.participate(team, { kind: "professor", member_id: null }, accountId, "join");
+        return { pending: true, verification };
+      }
+      if (prior) fail("교수님용 초대 링크에서 열람을 요청해 주세요.", 403);
       let memberId = null;
       if (!professor) {
         if (input.consent !== true) fail("저장·공유 동의가 필요해요.");
@@ -229,14 +275,36 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     }
     const match = pathname.match(/^\/api\/teams\/([a-f0-9]+)(?:\/([a-z]+))?$/);
     if (!match) fail("요청을 찾을 수 없어요.", 404);
-    const auth = await session(req, match[1], accountId);
     const team = await read(match[1]);
+    const auth = await session(req, match[1], accountId);
     const action = match[2];
-    if (req.method === "GET" && !action) return view(team, auth);
+    if (req.method === "GET" && !action) return view(team, auth, accountId);
     if (req.method !== "POST" || !action)
       fail("지원하지 않는 요청이에요.", 405);
     if (auth.kind === "professor") fail("교수님은 열람만 할 수 있어요.", 403);
     const me = team.members.find((m) => m.id === auth.member_id);
+    if (store && ["recovery", "invites", "professor"].includes(action)) {
+      if (auth.kind !== "leader") fail("팀장만 변경할 수 있어요.", 403);
+      if (action === "recovery") {
+        const recoveryCode = "R-" + randomHex(24).toUpperCase();
+        team.recoveryHash = await hash(recoveryCode);
+        await save(team);
+        return { ...view(team, auth, accountId), recoveryCode };
+      }
+      if (action === "invites") {
+        team.memberCode = "M-" + randomHex(8).toUpperCase();
+        team.professorCode = "P-" + randomHex(8).toUpperCase();
+        team.inviteExpiresAt = newExpiry();
+      } else {
+        const request = Object.hasOwn(team.professorRequests || {}, input.account)
+          ? team.professorRequests[input.account] : null;
+        if (!request || !["approved", "revoked"].includes(input.status))
+          fail("요청을 확인해 주세요.");
+        request.status = input.status;
+      }
+      await save(team);
+      return view(team, auth, accountId);
+    }
     if (action === "preferences") {
       if (
         !Array.isArray(input.preferences) ||
@@ -355,7 +423,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       team.evaluations.push(evaluation);
     } else fail("요청을 찾을 수 없어요.", 404);
     await save(team);
-    return view(team, auth);
+    return view(team, auth, accountId);
   }
 
   return api;

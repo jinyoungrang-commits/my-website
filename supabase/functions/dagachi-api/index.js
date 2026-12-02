@@ -6,6 +6,10 @@ const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 const site = "https://dagachi-campus.constanttortoise.chatgpt.site";
 const randomHex = (size) => Array.from(crypto.getRandomValues(new Uint8Array(size)),
   (byte) => byte.toString(16).padStart(2, "0")).join("");
+const hashToken = async (token) => Array.from(
+  new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))),
+  (byte) => byte.toString(16).padStart(2, "0"),
+).join("");
 const concurrent = () => fail("다른 팀원이 방금 업데이트했어요. 잠시 후 다시 시도해 주세요.", 409);
 
 async function rest(table, query = {}, method = "GET", data) {
@@ -72,6 +76,13 @@ function storage() {
         "PATCH", { data: team, revision: revision + 1 });
       if (!changed.length) concurrent();
     },
+    async recover(accountId, codeHash) {
+      const result = await rest("rpc/dagachi_recover_leader", {}, "POST", {
+        p_account: accountId, p_hash: codeHash,
+      });
+      if (!result) fail("복구 코드가 정확한지 확인해 주세요. 이미 이 팀의 팀원이라면 새 브라우저에서 시도해 주세요.", 404);
+      return result;
+    },
     async submit(id, data) {
       await rest("dagachi_inquiries", {}, "POST", { id, data });
     },
@@ -130,7 +141,7 @@ Deno.serve(async (req) => {
       try { input = JSON.parse(body); } catch { fail("잘못된 요청이에요."); }
       if (!input || typeof input !== "object" || Array.isArray(input)) fail("잘못된 요청이에요.");
     }
-    const api = createApi(null, { randomHex, accountTeams: true, store: storage() });
+    const api = createApi(null, { randomHex, hashToken, accountTeams: true, store: storage() });
     const result = await api(req, path, input, uid);
     return new Response(JSON.stringify(result), { headers });
   } catch (error) {

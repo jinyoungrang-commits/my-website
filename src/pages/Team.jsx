@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { Header, Footer, Arrow, Field, Empty, ErrorText, useUI } from "../main";
 import { request, tokenFor, daysUntil, localDate } from "../api";
-import { IS_BROWSER_DEMO, inviteUrl } from "../config";
+import { IS_BROWSER_DEMO, IS_HOSTED, inviteUrl } from "../config";
 
 const tabs = [
   ["today", "오늘 우리 팀"],
@@ -53,6 +53,7 @@ export function Team() {
       }
     } catch (err) {
       setError(err.message);
+      if (err.status === 401 || err.status === 403) setTeam(null);
     }
   }
   useEffect(() => {
@@ -1100,7 +1101,9 @@ function CopyButton({ text, children, className = "outline", icon = false }) {
     </button>
   );
 }
-function Invites({ team }) {
+function Invites({ team, mutate, busy }) {
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const expired = IS_HOSTED && Date.parse(team.inviteExpiresAt) <= Date.now();
   return (
     <>
       <div className="invite-grid">
@@ -1112,22 +1115,22 @@ function Invites({ team }) {
           ],
           [
             "교수님 초대",
-            "활동과 상호 평가 결과를 열람만 해요.",
+            IS_HOSTED ? "팀장이 승인하면 활동과 상호 평가를 열람할 수 있어요." : "활동과 상호 평가 결과를 열람만 해요.",
             team.professorCode,
           ],
         ].map(([title, copy, code]) => (
           <section className="invitation-box" key={title}>
             <h2>{title}</h2>
             <p className="helper">{copy}</p>
-            <p className="invite-code">{code}</p>
-            <div className="action-row compact">
+            <p className="invite-code">{expired ? "만료됨" : code}</p>
+            {!expired && <div className="action-row compact">
               <CopyButton text={code} icon>
                 코드 복사
               </CopyButton>
               <CopyButton text={inviteUrl(code)}>
                 초대 링크 복사 <Arrow />
               </CopyButton>
-            </div>
+            </div>}
           </section>
         ))}
       </div>
@@ -1136,6 +1139,46 @@ function Invites({ team }) {
           ? "이 초대 코드와 링크는 같은 브라우저에서 다른 역할을 체험하는 용도입니다. 다른 기기나 브라우저와는 팀방이 공유되지 않습니다."
           : "초대 코드를 가진 사람은 참여할 수 있어요. 교수님용 코드는 공개 게시하지 말고 초대할 분에게만 전달해 주세요."}
       </p>
+      {IS_HOSTED && (
+        <>
+          <section className="card stack-form">
+            <h2>초대 관리</h2>
+            <p className="muted">
+              초대는 7일 동안 유효해요. 새로 발급하면 이전 코드가 만료되고, 이미 참여한 사람은 계속 이용할 수 있어요.
+            </p>
+            {!expired && <p className="helper">만료일 {new Date(team.inviteExpiresAt).toLocaleString("ko-KR")}</p>}
+            <button className="button small outline" disabled={busy}
+              onClick={() => mutate("invites", {}, "새 초대 코드가 발급되었어요.")}>
+              새 초대 발급
+            </button>
+            <h3>교수님 열람 요청</h3>
+            <p className="muted">교수님에게 직접 확인 번호를 받아 일치하는 요청만 승인해 주세요.</p>
+            {team.professorRequests?.length ? team.professorRequests.map((request) => (
+              <div className="action-row compact" key={request.account}>
+                <strong>{request.name} · {request.verification}</strong>
+                <span>{request.status === "approved" ? "승인됨" : request.status === "revoked" ? "해제됨" : "승인 대기"}</span>
+                <button className="button small outline" disabled={busy} onClick={() => mutate("professor", {
+                  account: request.account, status: request.status === "approved" ? "revoked" : "approved",
+                }, "교수님 열람 권한을 변경했어요.")}>
+                  {request.status === "approved" ? "열람 권한 해제" : "열람 승인"}
+                </button>
+              </div>
+            )) : <p className="muted">아직 열람 요청이 없어요.</p>}
+          </section>
+          <section className="card stack-form">
+            <h2>팀장 복구 코드</h2>
+            <p className="muted">새 기기에서 팀장 권한을 되찾을 때 쓰는 일회용 코드예요. 이 화면에서만 확인할 수 있으니 팀장만 안전한 곳에 보관해 주세요.</p>
+            <button className="button small outline" disabled={busy} onClick={async () => {
+              const result = await mutate("recovery", {});
+              if (result) setRecoveryCode(result.recoveryCode);
+            }}>복구 코드 발급</button>
+            {recoveryCode && <div className="stack-form">
+              <input readOnly aria-label="팀장 복구 코드" value={recoveryCode} />
+              <CopyButton text={recoveryCode}>복구 코드 복사</CopyButton>
+            </div>}
+          </section>
+        </>
+      )}
     </>
   );
 }
