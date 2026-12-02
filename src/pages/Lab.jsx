@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ImagePlus,
@@ -22,7 +22,16 @@ import { IS_BROWSER_DEMO } from "../config";
 export function Lab() {
   const [image, setImage] = useState(null);
   const [imageError, setImageError] = useState("");
-  const rooms = savedRooms();
+  const [rooms, setRooms] = useState(() => IS_BROWSER_DEMO ? savedRooms() : []);
+  const [roomsError, setRoomsError] = useState("");
+  useEffect(() => {
+    if (IS_BROWSER_DEMO) return;
+    let cancelled = false;
+    request("/api/teams")
+      .then((result) => { if (!cancelled) setRooms(result.rooms); })
+      .catch((error) => { if (!cancelled) setRoomsError(error.message); });
+    return () => { cancelled = true; };
+  }, []);
   function pickImage(e) {
     const file = e.target.files?.[0];
     if (image) URL.revokeObjectURL(image.url);
@@ -56,6 +65,7 @@ export function Lab() {
             초대 코드로 참여 <Users size={19} />
           </Link>
         </div>
+        <ErrorText>{roomsError}</ErrorText>
         {rooms.length > 0 && (
           <section className="recent-rooms">
             <h3>참여한 팀방 다시 열기</h3>
@@ -351,10 +361,16 @@ export function NewTeam() {
 
 export function Join() {
   const [params] = useSearchParams();
+  const inviteCode = (params.get("code") || "").trim().toUpperCase();
   const [kind, setKind] = useState(
-    params.get("code")?.startsWith("P-") ? "professor" : "member",
+    inviteCode.startsWith("P-") ? "professor" : "member",
   );
-  const [code, setCode] = useState(params.get("code") || "");
+  const [code, setCode] = useState(inviteCode);
+  useEffect(() => {
+    setCode(inviteCode);
+    setKind(inviteCode.startsWith("P-") ? "professor" : "member");
+    setError("");
+  }, [inviteCode]);
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -366,13 +382,14 @@ export function Join() {
     setError("");
     const name = new FormData(e.currentTarget).get("name");
     try {
-      if (professor !== code.trim().toUpperCase().startsWith("P-"))
+      const cleanedCode = code.trim().toUpperCase();
+      if (!cleanedCode.startsWith(professor ? "P-" : "M-"))
         throw new Error(
           professor
             ? "교수님용 초대 코드(P-)를 입력해 주세요."
             : "팀원용 초대 코드(M-)를 입력해 주세요.",
         );
-      const result = await request("/api/join", { code, name, consent });
+      const result = await request("/api/join", { code: cleanedCode, name, consent });
       remember(result);
       navigate(`/lab/team/${result.team.id}`);
     } catch (err) {
@@ -386,8 +403,7 @@ export function Join() {
       <Header />
       <main className="join-page content-width page-main">
         <div className="join-intro">
-          <span className="pill lime eyebrow-pill">TEST DRIVE</span>
-          <h1>다가치, 직접 눌러보세요</h1>
+          <h1>초대받은 팀방에 입장하기</h1>
           <p className="intro">
             팀방을 만들고, 팀원·교수님을 초대하고.
             <br />
@@ -396,13 +412,13 @@ export function Join() {
           <aside className="notice">
             <strong>
               {IS_BROWSER_DEMO
-                ? "이 브라우저에서 체험하는 무료 사이트예요."
-                : "다른 기기에서도 함께 쓰는 체험판이에요."}
+                ? "팀방 기록은 이 브라우저에 저장돼요."
+                : "다른 기기에서도 팀원과 함께 쓸 수 있어요."}
             </strong>
             <p>
               {IS_BROWSER_DEMO
-                ? "기록은 현재 브라우저에만 저장됩니다. 초대 코드는 같은 브라우저의 새 탭에서 다른 역할을 체험할 때 사용할 수 있어요. 다른 기기나 브라우저에서는 팀방을 공유할 수 없습니다."
-                : "입력한 내용은 서버에 저장되어 초대받은 사람과 공유됩니다. 실제 성적 평가용 자료나 민감한 개인정보는 입력하지 마세요. 같은 브라우저에서는 참여한 팀방을 다시 열 수 있어요."}
+                ? "이 주소에서는 팀방을 만든 브라우저의 일반 창에서만 초대 코드를 사용할 수 있어요. 다른 브라우저나 기기에서 팀방을 공유하려면 서버판 주소에서 팀방을 만들고 새 초대 링크를 보내 주세요."
+                : "팀방 기록은 서버에 저장되어 참여한 팀원과 공유됩니다. 다른 기기에서 로그인해도 참여한 팀방을 다시 열 수 있어요."}
             </p>
           </aside>
         </div>

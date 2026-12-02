@@ -4,7 +4,7 @@ export const fail = (message, status = 400) => {
   throw error;
 };
 
-export function createApi(db, { randomHex, hashToken }) {
+export function createApi(db, { randomHex, hashToken, accountTeams = false, store }) {
   const preferences = ["자료조사", "아이디어", "PPT", "발표", "상관없음"];
   const id = () => randomHex(10);
   const hash = hashToken;
@@ -26,15 +26,19 @@ export function createApi(db, { randomHex, hashToken }) {
       fail("올바른 날짜를 입력해 주세요.");
     return value;
   };
-  const save = (team) =>
+  const save = store?.save ?? ((team) =>
     db
-      .prepare("INSERT OR REPLACE INTO teams (id, data) VALUES (?, ?)")
-      .run(team.id, JSON.stringify(team));
-  const read = (teamId) => {
+      .prepare(
+        accountTeams
+          ? "INSERT INTO teams (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data"
+          : "INSERT OR REPLACE INTO teams (id, data) VALUES (?, ?)",
+      )
+      .run(team.id, JSON.stringify(team)));
+  const read = store?.read ?? ((teamId) => {
     const row = db.prepare("SELECT data FROM teams WHERE id = ?").get(teamId);
     if (!row) fail("팀방을 찾을 수 없어요.", 404);
     return JSON.parse(row.data);
-  };
+  });
   const newSession = (teamId, memberId, kind) => {
     const token = randomHex(32);
     db.prepare("INSERT INTO sessions VALUES (?, ?, ?, ?)").run(
@@ -45,7 +49,28 @@ export function createApi(db, { randomHex, hashToken }) {
     );
     return token;
   };
-  function session(req, teamId) {
+  const membership = store?.membership ?? ((accountId, teamId) => db.prepare(
+    "SELECT member_id, kind FROM account_teams WHERE account_id = ? AND team_id = ?",
+  ).get(accountId, teamId));
+  async function participate(team, auth, accountId, operation) {
+    if (store) {
+      await store.participate(team, auth, accountId, operation);
+      return { team: view(team, auth) };
+    }
+    if (operation !== "observe") await save(team);
+    if (accountTeams) {
+      db.prepare("INSERT INTO account_teams VALUES (?, ?, ?, ?)")
+        .run(accountId, team.id, auth.member_id, auth.kind);
+      return { team: view(team, auth) };
+    }
+    return { team: view(team, auth), token: newSession(team.id, auth.member_id, auth.kind) };
+  }
+  async function session(req, teamId, accountId) {
+    if (accountTeams) {
+      const found = await membership(accountId, teamId);
+      if (!found) fail("초대 코드로 팀방에 먼저 입장해 주세요.", 403);
+      return found;
+    }
     const token = (req.headers.authorization || "").replace(/^Bearer /, "");
     const found = db
       .prepare("SELECT * FROM sessions WHERE token = ? AND team_id = ?")
@@ -97,8 +122,19 @@ export function createApi(db, { randomHex, hashToken }) {
       };
     });
   }
-  function api(req, pathname, input) {
+  async function api(req, pathname, input, accountId) {
     if (pathname === "/api/health") return { ok: true };
+    if (accountTeams && (pathname === "/api/join" || /^\/api\/teams(?:\/|$)/.test(pathname))) {
+      if (!accountId) fail("팀방을 사용하려면 로그인해 주세요.", 401);
+      if (pathname === "/api/teams" && req.method === "GET") {
+        if (store) return { rooms: await store.rooms(accountId) };
+        return { rooms: db.prepare(`
+          SELECT teams.id, json_extract(data, '$.name') AS name, account_teams.kind
+          FROM account_teams JOIN teams ON teams.id = account_teams.team_id
+          WHERE account_id = ? ORDER BY json_extract(data, '$.createdAt') DESC
+        `).all(accountId) };
+      }
+    }
     if (pathname === "/api/teams" && req.method === "POST") {
       if (input.consent !== true) fail("저장·공유 동의가 필요해요.");
       const memberId = id();
@@ -132,23 +168,25 @@ export function createApi(db, { randomHex, hashToken }) {
         evaluations: [],
         createdAt: new Date().toISOString(),
       };
-      save(team);
-      const token = newSession(team.id, memberId, "leader");
-      return {
-        team: view(team, { kind: "leader", member_id: memberId }),
-        token,
-      };
+      return participate(team, { kind: "leader", member_id: memberId }, accountId, "create");
     }
     if (pathname === "/api/join" && req.method === "POST") {
       const code = text(input.code, "초대 코드", 50).toUpperCase();
-      const row = db
+      const row = store ? await store.findInvite(code) : db
         .prepare(
           "SELECT data FROM teams WHERE json_extract(data, '$.memberCode') = ? OR json_extract(data, '$.professorCode') = ?",
         )
         .get(code, code);
       if (!row)
-        fail("초대 코드를 찾을 수 없어요. 코드를 다시 확인해 주세요.", 404);
-      const team = JSON.parse(row.data);
+        fail(
+          accountTeams
+            ? "초대 코드를 찾을 수 없어요. 팀장에게 이 사이트에서 발급한 초대 링크를 다시 받아 주세요."
+            : "초대 코드를 이 브라우저에서 찾을 수 없어요. 체험판 팀방은 팀을 만든 브라우저에서만 열 수 있어요.",
+          404,
+        );
+      const team = store ? row.data : JSON.parse(row.data);
+      const prior = accountTeams ? await membership(accountId, team.id) : null;
+      if (prior) return { team: view(team, prior) };
       const professor = code === team.professorCode;
       let memberId = null;
       if (!professor) {
@@ -163,25 +201,27 @@ export function createApi(db, { randomHex, hashToken }) {
           preferences: [],
           leader: false,
         });
-        save(team);
       }
       const kind = professor ? "professor" : "member";
-      const token = newSession(team.id, memberId, kind);
-      return { team: view(team, { kind, member_id: memberId }), token };
+      return participate(team, { kind, member_id: memberId }, accountId, professor ? "observe" : "join");
     }
     if (pathname === "/api/submissions" && req.method === "POST") {
-      const kind = input.kind === "contact" ? "contact" : "preregister";
+      if (input.kind !== "contact") fail("지원하지 않는 접수 유형이에요.", 400);
       const data = {
         name: text(input.name, "이름", 40),
         email: text(input.email, "이메일", 200),
-        message: text(input.message || "", "내용", 4000, true),
+        message: text(input.message, "내용", 4000),
       };
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email))
         fail("이메일 주소를 확인해 주세요.");
       if (!input.consent) fail("개인정보 수집 동의가 필요해요.");
+      if (store) {
+        await store.submit(id(), data);
+        return { ok: true };
+      }
       db.prepare("INSERT INTO submissions VALUES (?, ?, ?, ?)").run(
         id(),
-        kind,
+        "contact",
         JSON.stringify(data),
         new Date().toISOString(),
       );
@@ -189,8 +229,8 @@ export function createApi(db, { randomHex, hashToken }) {
     }
     const match = pathname.match(/^\/api\/teams\/([a-f0-9]+)(?:\/([a-z]+))?$/);
     if (!match) fail("요청을 찾을 수 없어요.", 404);
-    const team = read(match[1]);
-    const auth = session(req, team.id);
+    const auth = await session(req, match[1], accountId);
+    const team = await read(match[1]);
     const action = match[2];
     if (req.method === "GET" && !action) return view(team, auth);
     if (req.method !== "POST" || !action)
@@ -314,7 +354,7 @@ export function createApi(db, { randomHex, hashToken }) {
       );
       team.evaluations.push(evaluation);
     } else fail("요청을 찾을 수 없어요.", 404);
-    save(team);
+    await save(team);
     return view(team, auth);
   }
 

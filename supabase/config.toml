@@ -1,0 +1,5 @@
+project_id = "dagachi-campus"
+
+[functions.dagachi-api]
+verify_jwt = false
+entrypoint = "./functions/dagachi-api/index.js"

@@ -1,0 +1,141 @@
+import { createApi, fail } from "../../../shared/team-api.mjs";
+
+const root = Deno.env.get("SUPABASE_URL");
+const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+const site = "https://dagachi-campus.constanttortoise.chatgpt.site";
+const randomHex = (size) => Array.from(crypto.getRandomValues(new Uint8Array(size)),
+  (byte) => byte.toString(16).padStart(2, "0")).join("");
+const concurrent = () => fail("다른 팀원이 방금 업데이트했어요. 잠시 후 다시 시도해 주세요.", 409);
+
+async function rest(table, query = {}, method = "GET", data) {
+  const url = new URL(`/rest/v1/${table}`, root);
+  url.search = new URLSearchParams(query);
+  const result = await fetch(url, {
+    method,
+    headers: {
+      apikey: adminKey,
+      Authorization: `Bearer ${adminKey}`,
+      "Content-Type": "application/json",
+      Prefer: "return=representation",
+    },
+    ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+  });
+  if (!result.ok) {
+    console.error("Dagachi data request failed", table, result.status);
+    fail("기록을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.", 502);
+  }
+  return result.json();
+}
+
+function storage() {
+  let revision;
+  function capture(row) {
+    if (row) revision = row.revision;
+    return row;
+  }
+  return {
+    async read(id) {
+      const row = capture((await rest("dagachi_teams", { id: `eq.${id}`, select: "data,revision" }))[0]);
+      if (!row) fail("팀방을 찾을 수 없어요.", 404);
+      return row.data;
+    },
+    async findInvite(code) {
+      if (!/^[MP]-[A-F0-9]{16}$/.test(code)) return null;
+      const field = code.startsWith("M-") ? "memberCode" : "professorCode";
+      return capture((await rest("dagachi_teams", {
+        [`data->>${field}`]: `eq.${code}`, select: "data,revision",
+      }))[0]);
+    },
+    async membership(accountId, teamId) {
+      return (await rest("dagachi_memberships", {
+        account_id: `eq.${accountId}`, team_id: `eq.${teamId}`, select: "member_id,kind",
+      }))[0];
+    },
+    async rooms(accountId) {
+      const rows = await rest("dagachi_memberships", {
+        account_id: `eq.${accountId}`, select: "kind,dagachi_teams(id,name:data->>name,created:data->>createdAt)",
+      });
+      return rows.map(({ kind, dagachi_teams: team }) => ({ ...team, kind }))
+        .sort((a, b) => b.created.localeCompare(a.created))
+        .map(({ id, name, kind }) => ({ id, name, kind }));
+    },
+    async participate(team, auth, accountId, operation) {
+      const saved = await rest("rpc/dagachi_participate", {}, "POST", {
+        p_account: accountId, p_team: team, p_revision: revision ?? null,
+        p_member: auth.member_id, p_kind: auth.kind, p_action: operation,
+      });
+      if (!saved) concurrent();
+    },
+    async save(team) {
+      const changed = await rest("dagachi_teams", { id: `eq.${team.id}`, revision: `eq.${revision}` },
+        "PATCH", { data: team, revision: revision + 1 });
+      if (!changed.length) concurrent();
+    },
+    async submit(id, data) {
+      await rest("dagachi_inquiries", {}, "POST", { id, data });
+    },
+  };
+}
+
+Deno.serve(async (req) => {
+  const headers = {
+    "Access-Control-Allow-Origin": site,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+  };
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
+  try {
+    const url = new URL(req.url);
+    const path = url.pathname.replace(/^(?:\/functions\/v1)?\/dagachi-api(?=\/)/, "");
+    if (!["GET", "POST"].includes(req.method)) fail("지원하지 않는 요청이에요.", 405);
+    if (req.headers.get("origin") && req.headers.get("origin") !== site)
+      fail("사이트에서 다시 요청해 주세요.", 403);
+    if (req.headers.get("apikey") !== anonKey &&
+        !Object.values(JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") || "{}"))
+          .includes(req.headers.get("apikey")))
+      fail("사이트에서 다시 요청해 주세요.", 401);
+    let uid;
+    if (path !== "/api/submissions" && path !== "/api/health") {
+      const authorization = req.headers.get("authorization");
+      if (!authorization?.startsWith("Bearer ")) fail("로그인해 주세요.", 401);
+      const account = await fetch(new URL("/auth/v1/user", root), {
+        headers: { apikey: anonKey, Authorization: authorization },
+      });
+      if (!account.ok) fail("로그인해 주세요.", 401);
+      uid = (await account.json()).id;
+      if (!uid) fail("로그인해 주세요.", 401);
+    }
+    let input = {};
+    if (req.method === "POST") {
+      if (!req.headers.get("content-type")?.startsWith("application/json"))
+        fail("잘못된 요청이에요.", 415);
+      const reader = req.body?.getReader();
+      const decoder = new TextDecoder();
+      let body = "";
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          body += decoder.decode(value, { stream: true });
+          if (body.length > 50000) {
+            await reader.cancel();
+            fail("입력 내용이 너무 커요.", 413);
+          }
+        }
+        body += decoder.decode();
+      }
+      try { input = JSON.parse(body); } catch { fail("잘못된 요청이에요."); }
+      if (!input || typeof input !== "object" || Array.isArray(input)) fail("잘못된 요청이에요.");
+    }
+    const api = createApi(null, { randomHex, accountTeams: true, store: storage() });
+    const result = await api(req, path, input, uid);
+    return new Response(JSON.stringify(result), { headers });
+  } catch (error) {
+    if (!error.status) console.error(error);
+    return new Response(JSON.stringify({ error: error.status ? error.message : "요청에 실패했어요." }),
+      { status: error.status || 500, headers });
+  }
+});

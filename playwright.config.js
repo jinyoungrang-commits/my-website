@@ -17,7 +17,7 @@ export default defineConfig({
   webServer: {
     command: "node server/index.mjs",
     port: 3110,
-    env: { PORT: "3110", DATA_DIR: "/tmp/dagachi-browser-test-data" },
+    env: { PORT: "3110", DATA_DIR: ".data/browser-test" },
     reuseExistingServer: false,
   },
 });

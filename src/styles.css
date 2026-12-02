@@ -478,6 +478,25 @@ input[type="checkbox"]:disabled {
   color: var(--lime) !important;
   padding: 13px 25px;
 }
+.lab-actions {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 3vw, 24px);
+}
+.account-link {
+  white-space: nowrap;
+}
+.account-form {
+  padding: clamp(20px, 4vw, 36px);
+}
+@media (max-width: 390px) {
+  .landing-header nav:has(.account-link) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    column-gap: 12px;
+    row-gap: 4px;
+  }
+}
 .landing-header {
   max-width: 1600px;
 }

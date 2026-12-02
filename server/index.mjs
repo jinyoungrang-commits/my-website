@@ -1,4 +1,5 @@
 import { createApi, fail } from "../shared/team-api.mjs";
+import { createAccounts } from "./accounts.mjs";
 import http from "node:http";
 import { randomBytes, createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -17,7 +18,17 @@ db.exec(`PRAGMA journal_mode = WAL;
 const api = createApi(db, {
   randomHex: (size) => randomBytes(size).toString("hex"),
   hashToken: (value) => createHash("sha256").update(value).digest("hex"),
+  accountTeams: true,
 });
+const accounts = createAccounts(db);
+db.exec(`
+  CREATE TABLE IF NOT EXISTS account_teams (
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    team_id TEXT NOT NULL REFERENCES teams(id),
+    member_id TEXT, kind TEXT NOT NULL,
+    PRIMARY KEY (account_id, team_id)
+  );
+`);
 async function body(req) {
   const chunks = [];
   let size = 0;
@@ -50,11 +61,26 @@ const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
     if (pathname.startsWith("/api/")) {
       res.setHeader("Cache-Control", "no-store");
-      const data = await api(
-        req,
-        pathname,
-        req.method === "POST" ? await body(req) : {},
-      );
+      const input = req.method === "POST" ? await body(req) : {};
+      let data;
+      if (pathname.startsWith("/api/account/")) {
+        data = await accounts.handle(req, res, pathname, input);
+      } else {
+        const account = accounts.currentAccount(req);
+        const teamWrite = req.method === "POST" &&
+          (pathname === "/api/join" || /^\/api\/teams(?:\/|$)/.test(pathname));
+        if (teamWrite && (/^(cross-site|same-site)$/.test(req.headers["sec-fetch-site"] ?? "") ||
+          !/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] ?? "")))
+          fail("잘못된 팀방 요청이에요.", 403);
+        if (teamWrite) db.exec("BEGIN IMMEDIATE");
+        try {
+          data = await api(req, pathname, input, account?.id);
+          if (teamWrite) db.exec("COMMIT");
+        } catch (error) {
+          if (teamWrite) db.exec("ROLLBACK");
+          throw error;
+        }
+      }
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify(data));
       return;

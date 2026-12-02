@@ -62,7 +62,7 @@ function openDatabase() {
     },
   };
 }
-export function demoRequest(url, input, token) {
+export async function demoRequest(url, input, token) {
   if (url === "/api/submissions")
     throw new Error(
       "무료 체험 사이트에서는 문의나 사전 신청을 접수하지 않습니다.",
@@ -77,7 +77,7 @@ export function demoRequest(url, input, token) {
     hashToken: (value) => `browser-demo:${value}`,
   });
   return structuredClone(
-    api(
+    await api(
       {
         method: input === undefined ? "GET" : "POST",
         headers: { authorization: token ? `Bearer ${token}` : "" },

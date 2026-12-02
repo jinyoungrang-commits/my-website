@@ -29,9 +29,9 @@ export function Landing() {
               </Link>
               <button
                 className="underlined"
-                onClick={() => open("preregister")}
+                onClick={() => open("contact")}
               >
-                사전 신청하기
+                문의하기
               </button>
             </div>
           </div>
@@ -180,9 +180,6 @@ export function Landing() {
           <Link className="button lime" to="/lab">
             지금 팀 시작하기 <Arrow />
           </Link>
-          <button className="underlined" onClick={() => open("preregister")}>
-            별도 사전 신청
-          </button>
         </section>
       </main>
       <Footer landing />

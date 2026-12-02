@@ -37,9 +37,9 @@ export function Team() {
   const [busy, setBusy] = useState(false);
   const inMutation = useRef(false);
   const { notify } = useUI();
-  const token = tokenFor(teamId);
+  const token = IS_BROWSER_DEMO ? tokenFor(teamId) : undefined;
   async function load() {
-    if (!token) {
+    if (IS_BROWSER_DEMO && !token) {
       setError(
         "이 브라우저에서는 아직 참여하지 않은 팀방이에요. 초대 코드로 입장해 주세요.",
       );

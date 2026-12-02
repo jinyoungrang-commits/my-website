@@ -4,8 +4,9 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "dagachi-api-"));
-const port = 3109;
+const port = Number(process.env.DAGACHI_TEST_PORT || 3109);
 let server;
 async function start() {
   server = spawn(process.execPath, ["server/index.mjs"], {
@@ -38,17 +39,39 @@ async function api(route, data, token) {
     method: data === undefined ? "GET" : "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(token ? { Cookie: token } : {}),
     },
     ...(data !== undefined ? { body: JSON.stringify(data) } : {}),
   });
-  return { status: response.status, data: await response.json() };
+  return { status: response.status, data: await response.json(), cookie: response.headers.get("set-cookie")?.split(";")[0] };
 }
 test("팀방 협업·권한·서버 재시작 검증", async (t) => {
   await start();
   t.after(async () => {
     await stop();
     await rm(dataDir, { recursive: true, force: true });
+  });
+  const password = "test-account-password";
+  async function signup(name) {
+    const result = await api("/account/signup", { name, email: `${name}@example.com`, password });
+    assert.equal(result.status, 200);
+    return result.cookie;
+  }
+  let leaderCookie = await signup("leader");
+  const memberCookie = await signup("member");
+  const professorCookie = await signup("professor");
+  const outsiderCookie = await signup("outsider");
+  await t.test("문의 내용을 서버에 저장하고 사전 신청은 거절", async () => {
+    const contact = { name: "문의자", email: "contact@example.com", message: "팀 초대 문의", consent: true };
+    assert.equal((await api("/submissions", { ...contact, kind: "preregister" })).status, 400);
+    assert.equal((await api("/submissions", { ...contact, kind: "contact" })).status, 200);
+    const database = new DatabaseSync(path.join(dataDir, "dagachi.sqlite"), { readOnly: true });
+    try {
+      const entry = database.prepare("SELECT data FROM submissions WHERE kind = 'contact'").get();
+      assert.equal(JSON.parse(entry.data).message, contact.message);
+    } finally {
+      database.close();
+    }
   });
   let leader, member, professor, outsider;
   let room;
@@ -65,14 +88,14 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
         consent: true,
       };
       assert.equal(
-        (await api("/teams", { ...values, consent: false })).status,
+        (await api("/teams", { ...values, consent: false }, leaderCookie)).status,
         400,
       );
       assert.equal(
-        (await api("/teams", { ...values, deadline: "2026-02-31" })).status,
+        (await api("/teams", { ...values, deadline: "2026-02-31" }, leaderCookie)).status,
         400,
       );
-      const result = await api("/teams", values);
+      const result = await api("/teams", values, leaderCookie);
       assert.equal(result.status, 200);
       leader = result.data;
       room = leader.team.id;
@@ -87,9 +110,20 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
         code: leader.team.memberCode,
         name: "이하늘",
         consent: true,
-      })
+      }, memberCookie)
     ).data;
-    professor = (await api("/join", { code: leader.team.professorCode })).data;
+    professor = (await api("/join", { code: leader.team.professorCode }, professorCookie)).data;
+    const joinedAgain = await api("/join", {
+      code: leader.team.memberCode, name: "다른 이름", consent: true,
+    }, memberCookie);
+    assert.equal(joinedAgain.data.team.viewer.memberId, member.team.viewer.memberId);
+    assert.equal(joinedAgain.data.team.members.length, 2);
+    const login = await api("/account/login", { email: "leader@example.com", password });
+    assert.equal(login.status, 200);
+    assert.notEqual(login.cookie, leaderCookie);
+    leaderCookie = login.cookie;
+    const ownRooms = await api("/teams", undefined, leaderCookie);
+    assert.deepEqual(ownRooms.data.rooms.map(({ id }) => id), [room]);
     assert.equal(member.team.viewer.kind, "member");
     assert.equal(professor.team.viewer.kind, "professor");
     assert.equal(member.team.memberCode, undefined);
@@ -99,7 +133,7 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
         await api(
           `/teams/${room}/activity`,
           { title: "위조", content: "차단" },
-          professor.token,
+          professorCookie,
         )
       ).status,
       403,
@@ -111,11 +145,11 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
         deadline: "2026-11-06",
         memberName: "외부인",
         consent: true,
-      })
+      }, outsiderCookie)
     ).data;
     assert.equal(
-      (await api(`/teams/${room}`, undefined, outsider.token)).status,
-      401,
+      (await api(`/teams/${room}`, undefined, outsiderCookie)).status,
+      403,
     );
   });
   await t.test("선호 저장·역할 배정·다른 팀원 할 일 수정 차단", async () => {
@@ -124,7 +158,7 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
         await api(
           `/teams/${room}/preferences`,
           { preferences: ["자료조사"] },
-          leader.token,
+          leaderCookie,
         )
       ).status,
       200,
@@ -132,13 +166,13 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
     await api(
       `/teams/${room}/preferences`,
       { preferences: ["PPT", "발표"] },
-      member.token,
+      memberCookie,
     );
     assert.equal(
-      (await api(`/teams/${room}/assign`, {}, member.token)).status,
+      (await api(`/teams/${room}/assign`, {}, memberCookie)).status,
       403,
     );
-    const result = await api(`/teams/${room}/assign`, {}, leader.token);
+    const result = await api(`/teams/${room}/assign`, {}, leaderCookie);
     assert.equal(result.data.assigned, true);
     const memberTask = result.data.tasks.find(
       (task) => task.title === "PPT 제작",
@@ -152,7 +186,7 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
         await api(
           `/teams/${room}/task`,
           { id: leaderTask.id, status: "done" },
-          member.token,
+          memberCookie,
         )
       ).status,
       403,
@@ -162,7 +196,7 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
         await api(
           `/teams/${room}/task`,
           { id: memberTask.id, status: "done" },
-          member.token,
+          memberCookie,
         )
       ).status,
       200,
@@ -176,7 +210,7 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
           await api(
             `/teams/${room}/activity`,
             { title: "조사", content: "내용", link: "javascript:alert(1)" },
-            member.token,
+            memberCookie,
           )
         ).status,
         400,
@@ -188,9 +222,9 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
           content: "자료를 비교하고 인사이트를 정리했어요.",
           link: "https://example.com/research",
         },
-        member.token,
+        memberCookie,
       );
-      const read = await api(`/teams/${room}`, undefined, professor.token);
+      const read = await api(`/teams/${room}`, undefined, professorCookie);
       assert.equal(read.data.activities.length, 1);
       await api(
         `/teams/${room}/evaluation`,
@@ -199,12 +233,12 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
           scores: [5, 4, 5],
           comment: "성실하게 참여했어요.",
         },
-        member.token,
+        memberCookie,
       );
-      const leaderView = (await api(`/teams/${room}`, undefined, leader.token))
+      const leaderView = (await api(`/teams/${room}`, undefined, leaderCookie))
         .data;
       const professorView = (
-        await api(`/teams/${room}`, undefined, professor.token)
+        await api(`/teams/${room}`, undefined, professorCookie)
       ).data;
       assert.equal(leaderView.evaluations[0].authorName, undefined);
       assert.equal(leaderView.evaluations[0].authorId, undefined);
@@ -214,7 +248,7 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
           code: leader.team.memberCode,
           name: "박초록",
           consent: true,
-        })
+        }, outsiderCookie)
       ).data;
       assert.equal(third.team.evaluations.length, 0);
     },
@@ -225,7 +259,7 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
         await api(
           `/teams/${room}/schedule`,
           { deadline: "2026-11-07", meeting: "2026-10-25" },
-          member.token,
+          memberCookie,
         )
       ).status,
       403,
@@ -235,7 +269,7 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
         await api(
           `/teams/${room}/schedule`,
           { deadline: "2026-11-07", meeting: "2026-10-25" },
-          leader.token,
+          leaderCookie,
         )
       ).status,
       200,
@@ -243,7 +277,7 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
     const result = await api(
       `/teams/${room}/profile`,
       { name: "이하늘 수정", role: "자료 담당", deadline: "2026-11-01" },
-      member.token,
+      memberCookie,
     );
     assert.equal(
       result.data.members.find((m) => m.id === member.team.viewer.memberId)
@@ -254,7 +288,7 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
   await t.test("서버 재시작 후 팀·활동·일정·로그인 보존", async () => {
     await stop();
     await start();
-    const result = await api(`/teams/${room}`, undefined, leader.token);
+    const result = await api(`/teams/${room}`, undefined, leaderCookie);
     assert.equal(result.status, 200);
     assert.equal(result.data.activities.length, 1);
     assert.equal(result.data.meeting, "2026-10-25");

@@ -1,9 +1,37 @@
 import { test, expect } from "@playwright/test";
 
+async function signIn(context) {
+  const response = await context.request.post("http://127.0.0.1:3110/api/account/signup", {
+    data: { name: "테스트", email: `user-${crypto.randomUUID()}@example.com`, password: "test-account-password" },
+  });
+  expect(response.ok()).toBeTruthy();
+}
+
+test("회원가입한 계정으로 새로고침 후 로그인 유지 및 재로그인", async ({ page }) => {
+  const email = `member-${crypto.randomUUID()}@example.com`;
+  await page.goto("/");
+  await page.getByRole("link", { name: "로그인", exact: true }).click();
+  await page.getByRole("link", { name: "회원가입", exact: true }).click();
+  await page.getByLabel("이름", { exact: true }).fill("다가치 팀원");
+  await page.getByLabel("이메일", { exact: true }).fill(email);
+  await page.getByLabel("비밀번호", { exact: true }).fill("local-test-password");
+  await page.getByRole("button", { name: "회원가입", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "내 계정" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await page.getByRole("link", { name: "이미 계정이 있어요" }).click();
+  await page.getByLabel("이메일", { exact: true }).fill(email);
+  await page.getByLabel("비밀번호", { exact: true }).fill("local-test-password");
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+});
+
 test("캡처의 화면 흐름: 소개 → 예시 플랜 → 팀방 → 기록·역할·일정·초대", async ({
   page,
 }) => {
   test.setTimeout(120000);
+  await signIn(page.context());
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1920, height: 910 });
@@ -114,6 +142,7 @@ test("캡처의 화면 흐름: 소개 → 예시 플랜 → 팀방 → 기록·�
   expect(errors).toEqual([]);
   const browser = page.context().browser();
   const memberContext = await browser.newContext();
+  await signIn(memberContext);
   const memberPage = await memberContext.newPage();
   await memberPage.goto(`http://127.0.0.1:3110/lab/join?code=${memberCode}`);
   await memberPage.getByLabel("내 이름", { exact: true }).fill("이하늘");
@@ -135,6 +164,7 @@ test("캡처의 화면 흐름: 소개 → 예시 플랜 → 팀방 → 기록·�
     "자료를 성실하게 정리했어요.",
   );
   const professorContext = await browser.newContext();
+  await signIn(professorContext);
   const professorPage = await professorContext.newPage();
   await professorPage.goto(
     `http://127.0.0.1:3110/lab/join?code=${professorCode}`,
@@ -165,6 +195,7 @@ test("캡처의 화면 흐름: 소개 → 예시 플랜 → 팀방 → 기록·�
 
 test("모바일 화면·새 팀 생성·새로고침 후 복원", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page.context());
   await page.goto("/");
   await page.screenshot({
     path: "test-results/landing-mobile.png",
@@ -215,27 +246,30 @@ test("모바일 화면·새 팀 생성·새로고침 후 복원", async ({ page 
   });
 });
 
-test("문의와 사전 신청, 개인정보 모달과 잘못된 초대 코드", async ({ page }) => {
+test("문의 접수, 개인정보 모달과 잘못된 초대 코드", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "사전 신청", exact: true }).click();
+  await expect(page.getByRole("button", { name: /사전 신청/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "문의하기", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await dialog.getByLabel("이름", { exact: true }).fill("테스트");
   await dialog.getByLabel("이메일", { exact: true }).fill("test@example.com");
+  await dialog.getByLabel("문의 내용").fill("팀방에 대해 궁금합니다.");
   await dialog.getByRole("checkbox").check();
   await dialog
-    .getByRole("button", { name: "사전 신청하기", exact: true })
+    .getByRole("button", { name: "문의 보내기", exact: true })
     .click();
   await expect(
-    dialog.getByRole("heading", { name: "사전 신청이 저장되었어요." }),
+    dialog.getByRole("heading", { name: "문의가 접수되었어요." }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await page
     .getByRole("button", { name: "개인정보 안내", exact: true })
     .click();
-  await expect(dialog).toContainText("이전 사이트의 데이터는");
+  await expect(dialog).toContainText("문의에 입력한");
   await page.getByRole("button", { name: "닫기", exact: true }).click();
+  await signIn(page.context());
   await page.goto("/lab/join");
   await page.getByLabel("팀원용 초대 코드 (M-)").fill("M-INVALID");
   await page.getByLabel("내 이름", { exact: true }).fill("테스트");

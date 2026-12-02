@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 const children = [
   spawn(process.execPath, ["server/index.mjs"], {
     stdio: "inherit",
-    env: { ...process.env, PORT: "3001" },
+    env: { ...process.env, PORT: "3001", ACCOUNT_COOKIE_SECURE: "false" },
   }),
   spawn(process.execPath, ["node_modules/vite/bin/vite.js"], {
     stdio: "inherit",

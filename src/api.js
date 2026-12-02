@@ -1,5 +1,9 @@
-import { IS_BROWSER_DEMO } from "./config";
+import { IS_BROWSER_DEMO, IS_HOSTED } from "./config";
 export async function request(url, data, token) {
+  if (IS_HOSTED) {
+    const { hostedRequest } = await import("./hosted-api");
+    return hostedRequest(url, data);
+  }
   if (IS_BROWSER_DEMO) {
     const { demoRequest } = await import("./browser-demo");
     return demoRequest(url, data, token);
@@ -28,6 +32,7 @@ export function savedRooms() {
   }
 }
 export function remember({ team, token }) {
+  if (!IS_BROWSER_DEMO) return;
   const rooms = savedRooms().filter((r) => r.id !== team.id);
   localStorage.setItem(
     key,
