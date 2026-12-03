@@ -19,7 +19,7 @@ function account(user) {
   };
 }
 
-export async function hostedRequest(path, input) {
+export async function hostedRequest(path, input, binary = false) {
   if (path === "/api/account/session") {
     const invite = location.hash.slice(1);
     if (invite.startsWith("/lab/join?")) sessionStorage.setItem(pendingInvite, invite);
@@ -70,15 +70,17 @@ export async function hostedRequest(path, input) {
   }
   const { data } = await client.auth.getSession();
   const token = data.session?.access_token;
+  const multipart = input instanceof FormData;
   const response = await fetch(`${url}/functions/v1/dagachi-api${path}`, {
     method: input === undefined ? "GET" : "POST",
     headers: {
       apikey: publishableKey,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(input === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(input === undefined || multipart ? {} : { "Content-Type": "application/json" }),
     },
-    ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+    ...(input === undefined ? {} : { body: multipart ? input : JSON.stringify(input) }),
   });
+  if (binary && response.ok) return response.blob();
   const result = await response.json();
   if (!response.ok) throw Object.assign(
     new Error(result.error || "요청을 완료하지 못했어요."), { status: response.status },

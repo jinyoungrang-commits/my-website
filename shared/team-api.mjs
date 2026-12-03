@@ -139,7 +139,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       };
     });
   }
-  async function api(req, pathname, input, accountId) {
+  async function api(req, pathname, input, accountId, attachment) {
     if (pathname === "/api/health") return { ok: true };
     if (store && pathname === "/api/recover" && req.method === "POST") {
       if (!accountId) fail("먼저 게스트로 시작하거나 로그인해 주세요.", 401);
@@ -405,6 +405,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         title: text(input.title, "활동 제목", 150),
         content: text(input.content, "활동 내용", 10000),
         link,
+        ...(attachment ? { attachment } : {}),
         createdAt: new Date().toISOString(),
       });
     } else if (action === "profile") {

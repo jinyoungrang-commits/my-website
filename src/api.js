@@ -1,4 +1,16 @@
 import { IS_BROWSER_DEMO, IS_HOSTED } from "./config";
+export async function downloadAttachment(teamId, activityId, filename) {
+  const { hostedRequest } = await import("./hosted-api");
+  const blob = await hostedRequest(`/api/teams/${teamId}/attachments/${activityId}`, undefined, true);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 export async function request(url, data, token) {
   if (IS_HOSTED) {
     const { hostedRequest } = await import("./hosted-api");

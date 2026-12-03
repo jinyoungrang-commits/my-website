@@ -7,6 +7,8 @@ const site = "https://dagachi-campus.constanttortoise.chatgpt.site";
 const inquiryEmailKey = Deno.env.get("DAGACHI_BREVO_API_KEY");
 const inquirySender = Deno.env.get("DAGACHI_INQUIRY_FROM");
 const inquiryRecipient = Deno.env.get("DAGACHI_INQUIRY_TO");
+const attachmentBucket = "dagachi-activity-files";
+const maxAttachmentSize = 5 * 1024 * 1024;
 const randomHex = (size) => Array.from(crypto.getRandomValues(new Uint8Array(size)),
   (byte) => byte.toString(16).padStart(2, "0")).join("");
 const hashToken = async (token) => Array.from(
@@ -14,6 +16,41 @@ const hashToken = async (token) => Array.from(
   (byte) => byte.toString(16).padStart(2, "0"),
 ).join("");
 const concurrent = () => fail("다른 팀원이 방금 업데이트했어요. 잠시 후 다시 시도해 주세요.", 409);
+
+function storedObject(path, options = {}) {
+  return fetch(new URL(`/storage/v1/object/${path}`, root), {
+    ...options,
+    headers: { apikey: adminKey, Authorization: `Bearer ${adminKey}`, ...options.headers },
+  });
+}
+
+async function readAttachmentForm(req) {
+  if (!req.body) fail("파일을 선택해 주세요.");
+  const reader = req.body.getReader();
+  let size = 0;
+  const chunks = [];
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxAttachmentSize + 65536) {
+        await reader.cancel();
+        fail("첨부파일은 5MB까지 올릴 수 있어요.", 413);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  try {
+    return await new Response(new Blob(chunks), { headers: {
+      "Content-Type": req.headers.get("content-type"),
+    } }).formData();
+  } catch {
+    fail("첨부파일을 읽을 수 없어요. 다시 선택해 주세요.");
+  }
+}
 
 async function rest(table, query = {}, method = "GET", data) {
   const url = new URL(`/rest/v1/${table}`, root);
@@ -155,6 +192,50 @@ Deno.serve(async (req) => {
       if (!uid) fail("로그인해 주세요.", 401);
     }
     let input = {};
+    const api = createApi(null, { randomHex, hashToken, accountTeams: true, store: storage() });
+    const download = /^\/api\/teams\/([a-f0-9]+)\/attachments\/([a-f0-9]+)$/.exec(path);
+    if (download && req.method === "GET") {
+      const team = await api(req, `/api/teams/${download[1]}`, {}, uid);
+      const file = team.activities.find((activity) => activity.id === download[2])?.attachment;
+      if (!file) fail("첨부파일을 찾을 수 없어요.", 404);
+      const result = await storedObject(`authenticated/${attachmentBucket}/${file.path}`);
+      if (!result.ok || !result.body) fail("파일을 내려받지 못했어요.", 502);
+      return new Response(result.body, { headers: {
+        ...headers, "Content-Type": "application/octet-stream",
+        "Content-Disposition": "attachment", "X-Content-Type-Options": "nosniff",
+      } });
+    }
+    const upload = /^\/api\/teams\/([a-f0-9]+)\/activity$/.exec(path);
+    if (upload && req.method === "POST" && req.headers.get("content-type")?.startsWith("multipart/form-data;")) {
+      const team = await api({ method: "GET" }, `/api/teams/${upload[1]}`, {}, uid);
+      if (team.viewer.kind === "professor") fail("교수님은 열람만 할 수 있어요.", 403);
+      const form = await readAttachmentForm(req);
+      const file = form.get("file");
+      if (!(file instanceof File) || !file.size) fail("첨부파일을 선택해 주세요.");
+      if (file.size > maxAttachmentSize) fail("첨부파일은 5MB까지 올릴 수 있어요.", 413);
+      const name = file.name.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+      if (name.length > 180 || !/\.(pdf|docx|pptx|xlsx|png|jpe?g|txt|csv)$/i.test(name))
+        fail("PDF, Word, PowerPoint, Excel, 이미지, TXT, CSV 파일을 올려 주세요.");
+      const attachment = { path: `${team.id}/${randomHex(16)}`, name, size: file.size };
+      const uploaded = await storedObject(`${attachmentBucket}/${attachment.path}`, {
+        method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file,
+      });
+      if (!uploaded.ok) fail("파일을 올리지 못했어요. 잠시 후 다시 시도해 주세요.", 502);
+      try {
+        const result = await api(req, path, { title: form.get("title"), content: form.get("content") }, uid, attachment);
+        return new Response(JSON.stringify(result), { headers });
+      } catch (error) {
+        if (error.status >= 400 && error.status < 500) {
+          try {
+            await storedObject(attachmentBucket, {
+              method: "DELETE", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ prefixes: [attachment.path] }),
+            });
+          } catch { console.error("Attachment cleanup failed"); }
+        }
+        throw error;
+      }
+    }
     if (req.method === "POST") {
       if (!req.headers.get("content-type")?.startsWith("application/json"))
         fail("잘못된 요청이에요.", 415);
@@ -176,7 +257,6 @@ Deno.serve(async (req) => {
       try { input = JSON.parse(body); } catch { fail("잘못된 요청이에요."); }
       if (!input || typeof input !== "object" || Array.isArray(input)) fail("잘못된 요청이에요.");
     }
-    const api = createApi(null, { randomHex, hashToken, accountTeams: true, store: storage() });
     const result = await api(req, path, input, uid);
     return new Response(JSON.stringify(result), { headers });
   } catch (error) {

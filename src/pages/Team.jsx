@@ -16,7 +16,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { Header, Footer, Arrow, Field, Empty, ErrorText, useUI } from "../main";
-import { request, tokenFor, daysUntil, localDate } from "../api";
+import { request, tokenFor, daysUntil, localDate, downloadAttachment } from "../api";
 import { IS_BROWSER_DEMO, IS_HOSTED, inviteUrl } from "../config";
 
 const tabs = [
@@ -798,12 +798,21 @@ function TeamCalendar({ team }) {
 }
 
 function Activity({ team, me, readonly, mutate, busy }) {
+  const { notify } = useUI();
+  const [downloading, setDownloading] = useState("");
   async function submit(e) {
     e.preventDefault();
     const form = e.currentTarget;
+    const fields = new FormData(form);
+    const file = fields.get("file");
+    if (file?.size > 5 * 1024 * 1024) {
+      notify("첨부파일은 5MB까지 올릴 수 있어요.");
+      return;
+    }
+    if (!file?.size) fields.delete("file");
     const result = await mutate(
       "activity",
-      Object.fromEntries(new FormData(form)),
+      file?.size ? fields : Object.fromEntries(fields),
       "함께한 과정을 기록했어요.",
     );
     if (result) form.reset();
@@ -839,6 +848,16 @@ function Activity({ team, me, readonly, mutate, busy }) {
                 </div>
                 <h3>{a.title}</h3>
                 <p className="activity-content">{a.content}</p>
+                {a.attachment && IS_HOSTED && (
+                  <button className="button small outline" disabled={Boolean(downloading)} onClick={async () => {
+                    setDownloading(a.id);
+                    try { await downloadAttachment(team.id, a.id, a.attachment.name); }
+                    catch (error) { notify(error.message); }
+                    finally { setDownloading(""); }
+                  }}>
+                    {downloading === a.id ? "내려받는 중…" : `첨부파일 받기 · ${a.attachment.name}`}
+                  </button>
+                )}
                 {a.link && (
                   <a
                     className="evidence-link"
@@ -873,17 +892,21 @@ function Activity({ team, me, readonly, mutate, busy }) {
               placeholder="진행한 내용, 발견한 점, 다음 할 일을 적어 주세요."
             />
           </Field>
-          <Field label="근거 자료 링크" hint="선택">
+          {IS_HOSTED ? (
+            <Field label="근거 자료 첨부" hint="선택 · 파일 1개 · 최대 5MB">
+              <input name="file" type="file" accept=".pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.txt,.csv" />
+            </Field>
+          ) : <Field label="근거 자료 링크" hint="선택">
             <input
               name="link"
               type="url"
               maxLength={2000}
               placeholder="https://..."
             />
-          </Field>
-          <p className="helper">
+          </Field>}
+          {!IS_HOSTED && <p className="helper">
             공유 문서의 열람 권한도 팀원에게 열어 주세요.
-          </p>
+          </p>}
           <button className="button lime" disabled={busy}>
             활동 기록하기 <Plus size={19} />
           </button>
