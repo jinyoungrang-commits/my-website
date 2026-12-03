@@ -601,42 +601,6 @@ input[type="checkbox"]:disabled {
   justify-content: center;
   text-align: center;
 }
-.hero-actions .continue-team {
-  justify-content: center;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  min-width: min(237px, 100%);
-}
-.continue-teams {
-  position: relative;
-  max-width: 100%;
-}
-.continue-teams summary {
-  cursor: pointer;
-}
-.continue-teams summary::-webkit-details-marker {
-  display: none;
-}
-.continue-teams ul {
-  position: absolute;
-  z-index: 2;
-  inset-inline: 0;
-  max-height: 240px;
-  overflow: auto;
-  margin: 6px 0 0;
-  padding: 8px;
-  list-style: none;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: white;
-  text-align: left;
-}
-.continue-teams a {
-  display: block;
-  padding: 10px;
-  overflow-wrap: anywhere;
-}
 .hero-bottom {
   display: flex;
   justify-content: space-between;

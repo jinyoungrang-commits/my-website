@@ -32,9 +32,9 @@ export function Logo() {
 }
 export function Header({ landing = false }) {
   const { open, account } = useUI();
-  const accountLink = !IS_BROWSER_DEMO && !IS_HOSTED && (
-    <Link to="/login" className="account-link">{account ? "내 계정" : "로그인"}</Link>
-  );
+  const accountLink = IS_HOSTED
+    ? <Link to="/account" className="account-link">내 계정</Link>
+    : !IS_BROWSER_DEMO && <Link to="/login" className="account-link">{account ? "내 계정" : "로그인"}</Link>;
   return (
     <header
       className={`site-header ${landing ? "landing-header" : "lab-header"}`}
@@ -373,6 +373,20 @@ function GuestEntry() {
     </main>
   );
 }
+function AccountHome() {
+  return (
+    <>
+      <Header />
+      <main className="narrow page-main">
+        <h1>내 계정</h1>
+        <section className="card stack-form account-form">
+          <h2>참여한 팀방</h2>
+          <Link className="button lime" to="/lab?view=mine">내 팀방 열기</Link>
+        </section>
+      </main>
+    </>
+  );
+}
 class ErrorBoundary extends React.Component {
   state = { error: false };
   static getDerivedStateFromError() {
@@ -440,6 +454,7 @@ function App() {
                 <Route path="/signup" element={IS_HOSTED ? <Navigate to="/" replace /> : <Account key="signup" signup />} />
               </>
             )}
+            {IS_HOSTED && <Route path="/account" element={<RequireAccount><AccountHome /></RequireAccount>} />}
             <Route path="/lab" element={<RequireAccount><Lab /></RequireAccount>} />
             <Route path="/lab/plan" element={<RequireAccount><Plan /></RequireAccount>} />
             <Route path="/lab/new" element={<RequireAccount><NewTeam /></RequireAccount>} />
