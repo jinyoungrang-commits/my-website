@@ -121,7 +121,9 @@ export function Account({ signup = false }) {
             </button>
           )}
           {account ? (
-            <Link className="underlined" to="/lab">실험실로 이동</Link>
+            <Link className="underlined" to={IS_HOSTED ? "/lab?view=mine" : "/lab"}>
+              {IS_HOSTED ? "내 팀방 열기" : "실험실로 이동"}
+            </Link>
           ) : (
             <Link className="underlined" to={signup ? "/login" : "/signup"} state={state}>
               {signup ? "이미 계정이 있어요" : "회원가입"}

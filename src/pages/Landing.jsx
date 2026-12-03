@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { MessageCircle, Users, Check } from "lucide-react";
 import { Header, Footer, Arrow, ErrorText, useUI } from "../main";
@@ -10,6 +10,18 @@ export function Landing() {
   const navigate = useNavigate();
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState("");
+  const [roomList, setRoomList] = useState(null);
+  const accountId = account?.id;
+  const rooms = accountId && roomList?.accountId === accountId ? roomList.rooms : [];
+
+  useEffect(() => {
+    if (!IS_HOSTED || !accountId) return;
+    let active = true;
+    request("/api/teams").then(({ rooms }) => {
+      if (active) setRoomList({ accountId, rooms });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [accountId]);
 
   async function openTeam(path) {
     setStarting(true);
@@ -48,9 +60,24 @@ export function Landing() {
             <div className="hero-actions">
               {IS_HOSTED ? (
                 <>
-                  <button className="button dark" disabled={starting} onClick={() => openTeam("/lab/new")}>새 팀 만들기</button>
+                  {rooms.length === 1 && (
+                    <Link className="button dark continue-team" to={`/lab/team/${rooms[0].id}`}>
+                      {rooms[0].name} 계속하기
+                    </Link>
+                  )}
+                  {rooms.length > 1 && (
+                    <details className="continue-teams">
+                      <summary className="button dark continue-team">내 팀방 선택</summary>
+                      <ul>
+                        {rooms.map((room) => (
+                          <li key={room.id}><Link to={`/lab/team/${room.id}`}>{room.name}</Link></li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  <button className={rooms.length ? "button outline" : "button dark"} disabled={starting} onClick={() => openTeam("/lab/new")}>새 팀 만들기</button>
                   <button className="button outline" disabled={starting} onClick={() => openTeam("/lab/join")}>초대 코드로 참여</button>
-                  <button className="underlined" disabled={starting} onClick={() => openTeam("/lab?view=mine")}>내 팀방</button>
+                  {!rooms.length && <button className="underlined" disabled={starting} onClick={() => openTeam("/lab?view=mine")}>내 팀방</button>}
                 </>
               ) : <Link to="/lab" className="button dark">
                 팀 생성하기 <Arrow />

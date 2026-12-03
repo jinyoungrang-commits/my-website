@@ -32,7 +32,7 @@ export function Logo() {
 }
 export function Header({ landing = false }) {
   const { open, account } = useUI();
-  const accountLink = !IS_BROWSER_DEMO && (
+  const accountLink = !IS_BROWSER_DEMO && !IS_HOSTED && (
     <Link to="/login" className="account-link">{account ? "내 계정" : "로그인"}</Link>
   );
   return (
@@ -342,8 +342,36 @@ function RequireAccount({ children }) {
   const { account } = useUI();
   const location = useLocation();
   if (IS_BROWSER_DEMO || account) return children;
-  if (account === undefined) return <p role="status">로그인 상태 확인 중…</p>;
+  if (account === undefined) return <p role="status">접속 상태 확인 중…</p>;
+  if (IS_HOSTED) return <GuestEntry />;
   return <Navigate to="/login" state={{ returnTo: location.pathname + location.search }} replace />;
+}
+function GuestEntry() {
+  const { setAccount } = useUI();
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    request("/api/account/guest", {}).then(({ account }) => {
+      if (active) setAccount(account);
+    }).catch((failure) => {
+      if (active) setError(failure.message);
+    });
+    return () => { active = false; };
+  }, [attempt, setAccount]);
+  return (
+    <main className="narrow page-main">
+      {error ? (
+        <>
+          <ErrorText>{error}</ErrorText>
+          <button className="button lime" onClick={() => {
+            setError("");
+            setAttempt((value) => value + 1);
+          }}>다시 접속하기</button>
+        </>
+      ) : <p role="status">다가치에 접속하는 중이에요…</p>}
+    </main>
+  );
 }
 class ErrorBoundary extends React.Component {
   state = { error: false };
@@ -408,8 +436,8 @@ function App() {
             } />
             {!IS_BROWSER_DEMO && (
               <>
-                <Route path="/login" element={<Account key="login" />} />
-                <Route path="/signup" element={<Account key="signup" signup />} />
+                <Route path="/login" element={IS_HOSTED ? <Navigate to="/" replace /> : <Account key="login" />} />
+                <Route path="/signup" element={IS_HOSTED ? <Navigate to="/" replace /> : <Account key="signup" signup />} />
               </>
             )}
             <Route path="/lab" element={<RequireAccount><Lab /></RequireAccount>} />

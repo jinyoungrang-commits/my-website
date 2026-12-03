@@ -507,6 +507,7 @@ export function Join() {
           <h2>
             {professor ? "교수님으로 팀방 열람하기" : "우리 팀에 합류하기"}
           </h2>
+          {IS_HOSTED && <Link className="underlined" to="/lab?view=mine">이미 참여했어요 · 내 팀방 열기</Link>}
           <Field
             label={
               professor ? "교수님용 초대 코드 (P-)" : "팀원용 초대 코드 (M-)"
