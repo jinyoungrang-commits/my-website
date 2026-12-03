@@ -1,8 +1,67 @@
 import React, { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { request } from "../api";
 import { IS_HOSTED } from "../config";
 import { ErrorText, Field, Header, useUI } from "../main";
+
+export function HostedAccount({ signup = false }) {
+  const { account, setAccount } = useUI();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const title = signup ? "회원가입" : "로그인";
+
+  async function submit(event) {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);
+    setError("");
+    try {
+      const result = await request(signup ? "/api/account/signup" : "/api/account/login", values);
+      setAccount(result.account);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (account && !account.guest) return <Navigate to="/lab?view=mine" replace />;
+  return (
+    <>
+      <Header />
+      <main className="narrow page-main">
+        <h1>{title}</h1>
+        <form className="card stack-form account-form" onSubmit={submit}>
+          {account?.guest && (
+            <p className="muted">{signup
+              ? "이 브라우저에서 게스트로 참여한 팀방을 새 계정으로 이어서 이용할 수 있어요."
+              : "게스트로 참여한 팀방을 이어서 이용하려면 이 브라우저에서 먼저 회원가입해 주세요."}</p>
+          )}
+          {signup && <Field label="이름">
+            <input name="name" required maxLength={40} autoComplete="name" />
+          </Field>}
+          <Field label={signup ? "아이디" : "아이디 또는 이메일"}
+            hint={signup ? "영문자로 시작하는 4~24자. 영문, 숫자, 밑줄, 하이픈을 사용할 수 있어요." : undefined}>
+            <input name={signup ? "username" : "identifier"} required autoComplete="username"
+              autoCapitalize="none" spellCheck={false} maxLength={signup ? 24 : 254}
+              minLength={signup ? 4 : undefined} />
+          </Field>
+          <Field label="비밀번호" hint={signup ? "8자 이상" : undefined}>
+            <input name="password" type="password" required minLength={signup ? 8 : undefined}
+              maxLength={signup ? 72 : 128} autoComplete={signup ? "new-password" : "current-password"} />
+          </Field>
+          <ErrorText>{error}</ErrorText>
+          <button className="button lime" disabled={busy || account === undefined}>
+            {busy ? "처리 중…" : title}
+          </button>
+          <Link className="underlined" to={signup ? "/login" : "/signup"}>
+            {signup ? "이미 계정이 있어요 · 로그인" : "회원가입"}
+          </Link>
+        </form>
+      </main>
+    </>
+  );
+}
 
 export function Account({ signup = false }) {
   const { account, setAccount } = useUI();

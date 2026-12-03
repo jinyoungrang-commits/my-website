@@ -6,16 +6,18 @@ if (!publishableKey?.startsWith("sb_publishable_"))
   throw new Error("다가치 데이터베이스 공개 키를 설정해 주세요.");
 const client = createClient(url, publishableKey);
 const pendingInvite = "dagachi.pending-invite";
-const redirectUrl = () => new URL("/", location.origin).href;
 const recoveryUrl = () => new URL("/?recovery=1", location.origin).href;
+const usernameEmail = (username) => `${username.trim().toLowerCase()}@accounts.dagachi.example`;
 
 function account(user) {
   if (!user) return null;
+  const username = user.app_metadata?.dagachi_username;
+  const guest = user.is_anonymous === true && !username;
   return {
     id: user.id,
-    email: user.email,
-    name: user.is_anonymous ? "게스트" : user.user_metadata?.name || user.email,
-    guest: user.is_anonymous === true,
+    email: username ? undefined : user.email,
+    name: guest ? "게스트" : user.user_metadata?.name || username || user.email,
+    guest,
   };
 }
 
@@ -30,16 +32,15 @@ export async function hostedRequest(path, input, binary = false) {
     return { account: account(data.session?.user), returnTo };
   }
   if (path === "/api/account/signup") {
-    const { data, error } = await client.auth.signUp({
-      email: input.email, password: input.password,
-      options: { data: { name: input.name.trim() }, emailRedirectTo: redirectUrl() },
-    });
-    if (error) throw error;
-    return { account: account(data.session?.user), confirmEmail: !data.session };
+    await hostedRequest("/api/account/guest", {});
+    await hostedRequest("/api/account/register", input);
+    return hostedRequest("/api/account/login", { identifier: input.username, password: input.password });
   }
   if (path === "/api/account/login") {
-    const { data, error } = await client.auth.signInWithPassword(input);
-    if (error) throw new Error("이메일, 비밀번호 또는 이메일 인증 상태를 확인해 주세요.");
+    const identifier = input.identifier.trim();
+    const email = identifier.includes("@") ? identifier : usernameEmail(identifier);
+    const { data, error } = await client.auth.signInWithPassword({ email, password: input.password });
+    if (error) throw new Error("아이디 또는 이메일과 비밀번호를 확인해 주세요.");
     sessionStorage.removeItem(pendingInvite);
     return { account: account(data.user) };
   }

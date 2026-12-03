@@ -17,6 +17,38 @@ const hashToken = async (token) => Array.from(
 ).join("");
 const concurrent = () => fail("다른 팀원이 방금 업데이트했어요. 잠시 후 다시 시도해 주세요.", 409);
 
+async function registerAccount(user, input) {
+  if (!user.is_anonymous || user.app_metadata?.dagachi_username)
+    fail("이미 가입한 계정이에요. 로그인해 주세요.", 409);
+  const username = typeof input.username === "string" ? input.username.trim().toLowerCase() : "";
+  const name = typeof input.name === "string" ? input.name.trim() : "";
+  const password = input.password;
+  if (!/^[a-z][a-z0-9_-]{3,23}$/.test(username))
+    fail("아이디는 영문자로 시작하고 영문, 숫자, 밑줄, 하이픈으로 4~24자를 입력해 주세요.");
+  if (!name || name.length > 40) fail("이름을 1~40자로 입력해 주세요.");
+  if (typeof password !== "string" || password.length < 8 || new TextEncoder().encode(password).length > 72)
+    fail("비밀번호를 8자 이상 입력해 주세요. 한글이나 특수문자를 많이 사용했다면 길이를 줄여 주세요.");
+  const result = await fetch(new URL(`/auth/v1/admin/users/${user.id}`, root), {
+    method: "PUT",
+    headers: { apikey: adminKey, Authorization: `Bearer ${adminKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: `${username}@accounts.dagachi.example`,
+      email_confirm: true,
+      password,
+      user_metadata: { name },
+      app_metadata: { dagachi_username: username },
+    }),
+  });
+  if (!result.ok) {
+    const problem = await result.json().catch(() => ({}));
+    if (result.status === 409 || ["email_exists", "user_already_exists"].includes(problem.error_code))
+      fail("이미 사용 중인 아이디예요.", 409);
+    console.error("Dagachi account registration failed", result.status, problem.error_code);
+    fail("회원가입을 완료하지 못했어요. 잠시 후 다시 시도해 주세요.", 502);
+  }
+  return {};
+}
+
 function storedObject(path, options = {}) {
   return fetch(new URL(`/storage/v1/object/${path}`, root), {
     ...options,
@@ -181,6 +213,7 @@ Deno.serve(async (req) => {
           .includes(req.headers.get("apikey")))
       fail("사이트에서 다시 요청해 주세요.", 401);
     let uid;
+    let user;
     if (path !== "/api/health") {
       const authorization = req.headers.get("authorization");
       if (!authorization?.startsWith("Bearer ")) fail("로그인해 주세요.", 401);
@@ -188,7 +221,8 @@ Deno.serve(async (req) => {
         headers: { apikey: anonKey, Authorization: authorization },
       });
       if (!account.ok) fail("로그인해 주세요.", 401);
-      uid = (await account.json()).id;
+      user = await account.json();
+      uid = user.id;
       if (!uid) fail("로그인해 주세요.", 401);
     }
     let input = {};
@@ -257,7 +291,9 @@ Deno.serve(async (req) => {
       try { input = JSON.parse(body); } catch { fail("잘못된 요청이에요."); }
       if (!input || typeof input !== "object" || Array.isArray(input)) fail("잘못된 요청이에요.");
     }
-    const result = await api(req, path, input, uid);
+    const result = path === "/api/account/register" && req.method === "POST"
+      ? await registerAccount(user, input)
+      : await api(req, path, input, uid);
     return new Response(JSON.stringify(result), { headers });
   } catch (error) {
     if (!error.status) console.error(error);

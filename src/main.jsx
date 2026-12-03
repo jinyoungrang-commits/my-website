@@ -15,7 +15,7 @@ import { IS_BROWSER_DEMO, IS_HOSTED, USE_HASH_ROUTING, logoUrl } from "./config"
 import { Landing } from "./pages/Landing";
 import { Lab, Join, NewTeam, Plan } from "./pages/Lab";
 import { Team } from "./pages/Team";
-import { Account } from "./pages/Account";
+import { Account, HostedAccount } from "./pages/Account";
 import "./styles.css";
 
 const UIContext = createContext(null);
@@ -374,15 +374,22 @@ function GuestEntry() {
   );
 }
 function AccountHome() {
+  const { account } = useUI();
+  if (account && !account.guest) return <Navigate to="/lab?view=mine" replace />;
   return (
     <>
       <Header />
       <main className="narrow page-main">
         <h1>내 계정</h1>
-        <section className="card stack-form account-form">
-          <h2>참여한 팀방</h2>
-          <Link className="button lime" to="/lab?view=mine">내 팀방 열기</Link>
-        </section>
+        {account === undefined ? <p role="status">접속 상태 확인 중…</p> : (
+          <section className="card stack-form account-form">
+            <p>계정으로 로그인하면 참여한 팀방을 다른 기기에서도 열 수 있어요.</p>
+            <div className="action-row">
+              <Link className="button lime" to="/login">로그인</Link>
+              <Link className="button outline" to="/signup">회원가입</Link>
+            </div>
+          </section>
+        )}
       </main>
     </>
   );
@@ -450,11 +457,11 @@ function App() {
             } />
             {!IS_BROWSER_DEMO && (
               <>
-                <Route path="/login" element={IS_HOSTED ? <Navigate to="/" replace /> : <Account key="login" />} />
-                <Route path="/signup" element={IS_HOSTED ? <Navigate to="/" replace /> : <Account key="signup" signup />} />
+                <Route path="/login" element={IS_HOSTED ? <HostedAccount key="login" /> : <Account key="login" />} />
+                <Route path="/signup" element={IS_HOSTED ? <HostedAccount key="signup" signup /> : <Account key="signup" signup />} />
               </>
             )}
-            {IS_HOSTED && <Route path="/account" element={<RequireAccount><AccountHome /></RequireAccount>} />}
+            {IS_HOSTED && <Route path="/account" element={<AccountHome />} />}
             <Route path="/lab" element={<RequireAccount><Lab /></RequireAccount>} />
             <Route path="/lab/plan" element={<RequireAccount><Plan /></RequireAccount>} />
             <Route path="/lab/new" element={<RequireAccount><NewTeam /></RequireAccount>} />
