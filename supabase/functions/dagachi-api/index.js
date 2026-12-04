@@ -6,6 +6,7 @@ const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 const site = "https://dagachi-campus.constanttortoise.chatgpt.site";
 const inquiryMailbox = "dagachi0710@gmail.com";
+const inquiryTableUrl = "https://supabase.com/dashboard/project/vjchpaepbxwbzhygddna/editor/17682";
 const inquiryPassword = Deno.env.get("DAGACHI_INQUIRY_SMTP_PASSWORD")?.replace(/\s/g, "");
 const inquiryTransport = inquiryPassword ? nodemailer.createTransport({
   host: "smtp.gmail.com",
@@ -253,23 +254,46 @@ function storage() {
         p_id: id, p_account: accountId, p_data: data,
       });
       if (!accepted) fail("문의가 연속으로 접수됐어요. 잠시 후 다시 시도해 주세요.", 429);
-      if (inquiryTransport) EdgeRuntime.waitUntil(notifyInquiry(id));
+      EdgeRuntime.waitUntil(notifyInquiry(id));
     },
   };
 }
 
 async function notifyInquiry(id) {
-  try {
-    await inquiryTransport.sendMail({
+  let status = inquiryTransport ? "failed" : "not_configured";
+  let attempts = 0;
+  if (inquiryTransport) {
+    const message = {
       from: { name: "다가치", address: inquiryMailbox },
       to: inquiryMailbox,
       subject: "[다가치] 새 문의가 접수됐어요",
-      text: "다가치에 새 문의가 접수됐어요. Supabase 대시보드의 dagachi_inquiries 테이블에서 확인해 주세요.\n\nhttps://supabase.com/dashboard/project/vjchpaepbxwbzhygddna/editor",
+      text: `다가치에 새 문의가 접수됐어요. 아래 링크에서 문의 테이블을 열고, 접수 번호와 같은 id의 data 열을 확인해 주세요.\n\n접수 번호: ${id}\n${inquiryTableUrl}`,
       messageId: `<inquiry-${id}@gmail.com>`,
+    };
+    for (const delay of [0, 1000, 3000]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      attempts += 1;
+      try {
+        await inquiryTransport.sendMail(message);
+        console.info("Dagachi inquiry alert accepted by Gmail", id);
+        status = "sent";
+        break;
+      } catch (error) {
+        console.error("Dagachi inquiry alert failed", id, attempts, error.code, error.responseCode);
+        const transient = (error.responseCode >= 400 && error.responseCode < 500) ||
+          (error.command === "CONN" && ["EDNS", "ECONNECTION", "ETIMEDOUT", "ESOCKET"].includes(error.code));
+        if (!transient) break;
+      }
+    }
+  }
+  try {
+    await rest("dagachi_inquiries", { id: `eq.${id}` }, "PATCH", {
+      notification_status: status,
+      notification_attempts: attempts,
+      notification_updated_at: new Date().toISOString(),
     });
-    console.info("Dagachi inquiry alert accepted by Gmail", id);
-  } catch (error) {
-    console.error("Dagachi inquiry alert failed", id, error.code, error.responseCode);
+  } catch {
+    console.error("Dagachi inquiry alert status could not be saved", id, status, attempts);
   }
 }
 
