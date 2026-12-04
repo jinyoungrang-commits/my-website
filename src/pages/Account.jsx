@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { request } from "../api";
 import { IS_HOSTED } from "../config";
@@ -56,6 +56,121 @@ export function HostedAccount({ signup = false }) {
           </button>
           <Link className="underlined" to={signup ? "/login" : "/signup"}>
             {signup ? "이미 계정이 있어요 · 로그인" : "회원가입"}
+          </Link>
+          {!signup && <Link className="underlined" to="/account/recovery">아이디 찾기 · 비밀번호 재설정</Link>}
+        </form>
+      </main>
+    </>
+  );
+}
+
+export function AccountRecovery({ linkEmail = false }) {
+  const { account } = useUI();
+  const [registeredEmail, setRegisteredEmail] = useState("");
+  const [email, setEmail] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [resetPassword, setResetPassword] = useState(false);
+  const [identifier, setIdentifier] = useState("");
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const title = linkEmail ? "복구용 이메일" : "아이디 찾기 · 비밀번호 재설정";
+  const base = `/api/account/recovery/${linkEmail ? "link" : "reset"}`;
+  const member = Boolean(account && !account.guest);
+
+  useEffect(() => {
+    if (!linkEmail || !member) return;
+    let active = true;
+    request("/api/account/recovery/email")
+      .then((result) => { if (active) setRegisteredEmail(result.email); })
+      .catch((failure) => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [linkEmail, member]);
+
+  async function submit(event) {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true);
+    setError("");
+    try {
+      if (!codeSent) {
+        await request(base + "-start", { email });
+        setCodeSent(true);
+      } else {
+        if (resetPassword && values.password !== values.confirmPassword) {
+          setError("새 비밀번호가 서로 달라요.");
+          return;
+        }
+        const result = await request(base + "-confirm", { email, code: values.code,
+          ...(resetPassword ? { password: values.password } : {}),
+        });
+        if (linkEmail) setRegisteredEmail(result.email);
+        else setIdentifier(result.identifier);
+        setDone(true);
+      }
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (linkEmail && account !== undefined && !member) return <Navigate to="/account" replace />;
+  return (
+    <>
+      <Header />
+      <main className="narrow page-main">
+        <h1>{title}</h1>
+        <form className="card stack-form account-form" onSubmit={submit}>
+          {linkEmail && registeredEmail && <p>등록된 이메일 <strong>{registeredEmail}</strong></p>}
+          {done ? (
+            <div role="status">
+              <p>{linkEmail ? "복구용 이메일을 저장했어요." : <>아이디는 <strong>{identifier}</strong>예요.</>}</p>
+              {!linkEmail && resetPassword && <p>비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.</p>}
+            </div>
+          ) : (
+            <>
+              {!codeSent ? (
+                <Field label={linkEmail && registeredEmail ? "새 복구용 이메일" : "복구용 이메일"}>
+                  <input type="email" value={email} onChange={(event) => setEmail(event.target.value)}
+                    required maxLength={254} autoComplete="email" />
+                </Field>
+              ) : (
+                <>
+                  <p role="status">{linkEmail ? "입력한 주소로 인증 코드를 보냈어요."
+                    : "등록된 주소라면 인증 코드를 받을 수 있어요."} <strong>{email}</strong></p>
+                  <Field label="메일에 있는 인증 코드">
+                    <input name="code" required maxLength={35} autoComplete="one-time-code" spellCheck={false} />
+                  </Field>
+                  {!linkEmail && <label>
+                    <input type="checkbox" checked={resetPassword}
+                      onChange={(event) => setResetPassword(event.target.checked)} /> 비밀번호도 재설정하기
+                  </label>}
+                  {resetPassword && (
+                    <>
+                      <Field label="새 비밀번호" hint="8자 이상">
+                        <input name="password" type="password" minLength={8} maxLength={72} required autoComplete="new-password" />
+                      </Field>
+                      <Field label="새 비밀번호 확인">
+                        <input name="confirmPassword" type="password" minLength={8} maxLength={72} required autoComplete="new-password" />
+                      </Field>
+                    </>
+                  )}
+                </>
+              )}
+              <ErrorText>{error}</ErrorText>
+              <button className="button lime" disabled={busy || (linkEmail && !member)}>
+                {busy ? "처리 중…" : codeSent ? "인증 코드 확인" : "인증 코드 보내기"}
+              </button>
+              {codeSent && <button type="button" className="underlined" disabled={busy} onClick={() => {
+                setCodeSent(false);
+                setResetPassword(false);
+                setError("");
+              }}>이메일 다시 입력 · 코드 재요청</button>}
+            </>
+          )}
+          <Link className="underlined" to={linkEmail ? "/lab?view=mine" : "/login"}>
+            {linkEmail ? "내 팀방으로 돌아가기" : "로그인으로 돌아가기"}
           </Link>
         </form>
       </main>

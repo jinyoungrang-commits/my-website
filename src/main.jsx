@@ -15,7 +15,7 @@ import { IS_BROWSER_DEMO, IS_HOSTED, USE_HASH_ROUTING, logoUrl } from "./config"
 import { Landing } from "./pages/Landing";
 import { Lab, Join, NewTeam, Plan } from "./pages/Lab";
 import { Team } from "./pages/Team";
-import { Account, HostedAccount } from "./pages/Account";
+import { Account, AccountRecovery, HostedAccount } from "./pages/Account";
 import "./styles.css";
 
 const UIContext = createContext(null);
@@ -462,6 +462,8 @@ function App() {
               </>
             )}
             {IS_HOSTED && <Route path="/account" element={<AccountHome />} />}
+            {IS_HOSTED && <Route path="/account/recovery" element={<AccountRecovery key="reset" />} />}
+            {IS_HOSTED && <Route path="/account/email" element={<AccountRecovery key="link" linkEmail />} />}
             <Route path="/lab" element={<RequireAccount><Lab /></RequireAccount>} />
             <Route path="/lab/plan" element={<RequireAccount><Plan /></RequireAccount>} />
             <Route path="/lab/new" element={<RequireAccount><NewTeam /></RequireAccount>} />

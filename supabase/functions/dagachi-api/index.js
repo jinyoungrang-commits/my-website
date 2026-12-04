@@ -1,12 +1,23 @@
 import { createApi, fail } from "../../../shared/team-api.mjs";
+import nodemailer from "npm:nodemailer@10.6.3";
 
 const root = Deno.env.get("SUPABASE_URL");
 const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 const site = "https://dagachi-campus.constanttortoise.chatgpt.site";
-const inquiryEmailKey = Deno.env.get("DAGACHI_BREVO_API_KEY");
-const inquirySender = Deno.env.get("DAGACHI_INQUIRY_FROM");
-const inquiryRecipient = Deno.env.get("DAGACHI_INQUIRY_TO");
+const inquiryMailbox = "dagachi0710@gmail.com";
+const inquiryPassword = Deno.env.get("DAGACHI_INQUIRY_SMTP_PASSWORD")?.replace(/\s/g, "");
+const inquiryTransport = inquiryPassword ? nodemailer.createTransport({
+  host: "smtp.gmail.com",
+  port: 465,
+  secure: true,
+  auth: { user: inquiryMailbox, pass: inquiryPassword },
+  connectionTimeout: 8000,
+  greetingTimeout: 8000,
+  socketTimeout: 12000,
+  disableFileAccess: true,
+  disableUrlAccess: true,
+}) : null;
 const attachmentBucket = "dagachi-activity-files";
 const maxAttachmentSize = 5 * 1024 * 1024;
 const randomHex = (size) => Array.from(crypto.getRandomValues(new Uint8Array(size)),
@@ -17,6 +28,19 @@ const hashToken = async (token) => Array.from(
 ).join("");
 const concurrent = () => fail("다른 팀원이 방금 업데이트했어요. 잠시 후 다시 시도해 주세요.", 409);
 
+function checkPassword(password) {
+  if (typeof password !== "string" || password.length < 8 || new TextEncoder().encode(password).length > 72)
+    fail("비밀번호를 8자 이상 입력해 주세요. 한글이나 특수문자를 많이 사용했다면 길이를 줄여 주세요.");
+}
+
+function adminUser(accountId, updates) {
+  return fetch(new URL(`/auth/v1/admin/users/${accountId}`, root), {
+    method: updates ? "PUT" : "GET",
+    headers: { apikey: adminKey, Authorization: `Bearer ${adminKey}`, "Content-Type": "application/json" },
+    body: updates ? JSON.stringify(updates) : undefined,
+  });
+}
+
 async function registerAccount(user, input) {
   if (!user.is_anonymous || user.app_metadata?.dagachi_username)
     fail("이미 가입한 계정이에요. 로그인해 주세요.", 409);
@@ -26,18 +50,13 @@ async function registerAccount(user, input) {
   if (!/^[a-z][a-z0-9_-]{3,23}$/.test(username))
     fail("아이디는 영문자로 시작하고 영문, 숫자, 밑줄, 하이픈으로 4~24자를 입력해 주세요.");
   if (!name || name.length > 40) fail("이름을 1~40자로 입력해 주세요.");
-  if (typeof password !== "string" || password.length < 8 || new TextEncoder().encode(password).length > 72)
-    fail("비밀번호를 8자 이상 입력해 주세요. 한글이나 특수문자를 많이 사용했다면 길이를 줄여 주세요.");
-  const result = await fetch(new URL(`/auth/v1/admin/users/${user.id}`, root), {
-    method: "PUT",
-    headers: { apikey: adminKey, Authorization: `Bearer ${adminKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
+  checkPassword(password);
+  const result = await adminUser(user.id, {
       email: `${username}@accounts.dagachi.example`,
       email_confirm: true,
       password,
       user_metadata: { name },
       app_metadata: { dagachi_username: username },
-    }),
   });
   if (!result.ok) {
     const problem = await result.json().catch(() => ({}));
@@ -84,7 +103,7 @@ async function readAttachmentForm(req) {
   }
 }
 
-async function rest(table, query = {}, method = "GET", data) {
+async function rest(table, query = {}, method = "GET", data, prefer = "return=representation") {
   const url = new URL(`/rest/v1/${table}`, root);
   url.search = new URLSearchParams(query);
   const result = await fetch(url, {
@@ -93,15 +112,82 @@ async function rest(table, query = {}, method = "GET", data) {
       apikey: adminKey,
       Authorization: `Bearer ${adminKey}`,
       "Content-Type": "application/json",
-      Prefer: "return=representation",
+      Prefer: prefer,
     },
     ...(data === undefined ? {} : { body: JSON.stringify(data) }),
   });
   if (!result.ok) {
+    if (table === "dagachi_recovery_emails" && result.status === 409)
+      fail("다른 계정에 연결된 이메일이에요. 다른 주소를 사용해 주세요.", 409);
     console.error("Dagachi data request failed", table, result.status);
     fail("기록을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.", 502);
   }
   return result.json();
+}
+
+async function accountRecovery(action, input, user) {
+  const link = action === "email" || action.startsWith("link-");
+  const purpose = link ? "link" : "reset";
+  if (link && !user?.app_metadata?.dagachi_username && (!user || user.is_anonymous))
+    fail("회원 계정으로 로그인해 주세요.", 401);
+  if (action === "email") {
+    const [record] = await rest("dagachi_recovery_emails", { account_id: `eq.${user.id}`, select: "email" });
+    return { email: record?.email ?? "" };
+  }
+  const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+  if (email.length > 254 || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(email) ||
+      email.endsWith("@accounts.dagachi.example"))
+    fail("사용할 수 있는 이메일 주소를 입력해 주세요.");
+  const [record] = await rest("dagachi_recovery_emails", { email: `eq.${email}`, select: "account_id" });
+  const accountId = link ? user.id : record?.account_id;
+  if (action.endsWith("-start")) {
+    if (!inquiryTransport) fail("메일 발송을 준비 중이에요. 잠시 후 다시 시도해 주세요.", 503);
+    if (link && record && record.account_id !== accountId)
+      fail("다른 계정에 연결된 이메일이에요. 다른 주소를 사용해 주세요.", 409);
+    if (!accountId) return {};
+    const code = randomHex(10);
+    const issued = await rest("rpc/dagachi_issue_recovery_code", {}, "POST", {
+      p_purpose: purpose, p_account: accountId, p_email: email, p_hash: await hashToken(code),
+    });
+    if (!issued && link) fail("코드를 이미 요청했어요. 받은편지함을 확인하거나 2분 뒤 다시 시도해 주세요.", 429);
+    if (issued) EdgeRuntime.waitUntil(sendRecoveryEmail(email, code, link));
+    return {};
+  }
+  const code = typeof input.code === "string" ? input.code.replace(/[\s-]/g, "").toLowerCase() : "";
+  if (!accountId || !/^[0-9a-f]{20}$/.test(code))
+    fail("인증 코드가 올바르지 않거나 만료됐어요.");
+  if (!link && input.password !== undefined) checkPassword(input.password);
+  const now = new Date();
+  const [consumed] = await rest("dagachi_recovery_codes", {
+    purpose: `eq.${purpose}`, account_id: `eq.${accountId}`, email: `eq.${email}`,
+    code_hash: `eq.${await hashToken(code)}`, used_at: "is.null",
+    issued_at: `gte.${new Date(now.getTime() - 15 * 60 * 1000).toISOString()}`,
+  }, "PATCH", { used_at: now.toISOString() });
+  if (!consumed) fail("인증 코드가 올바르지 않거나 만료됐어요.");
+  if (link) {
+    await rest("dagachi_recovery_emails", { on_conflict: "account_id" }, "POST", {
+      account_id: accountId, email,
+    }, "resolution=merge-duplicates,return=representation");
+    return { email };
+  }
+  const result = await adminUser(accountId, input.password === undefined ? undefined : { password: input.password });
+  if (!result.ok) fail("계정을 복구하지 못했어요. 코드를 다시 요청해 주세요.", 502);
+  const recovered = await result.json();
+  return { identifier: recovered.app_metadata?.dagachi_username || recovered.email };
+}
+
+async function sendRecoveryEmail(email, code, link) {
+  try {
+    await inquiryTransport.sendMail({
+      from: { name: "다가치", address: inquiryMailbox },
+      to: email,
+      subject: link ? "[다가치] 복구용 이메일 인증 코드" : "[다가치] 계정 복구 인증 코드",
+      text: `아래 인증 코드를 다가치 화면에 붙여넣어 주세요. 코드는 15분 동안 한 번만 쓸 수 있어요.\n\n${code}\n\n요청하지 않았다면 이 메일을 무시해 주세요.`,
+    });
+    console.info("Dagachi recovery email accepted by Gmail", link ? "link" : "reset");
+  } catch (error) {
+    console.error("Dagachi recovery email failed", error.code, error.responseCode);
+  }
 }
 
 function storage() {
@@ -167,29 +253,23 @@ function storage() {
         p_id: id, p_account: accountId, p_data: data,
       });
       if (!accepted) fail("문의가 연속으로 접수됐어요. 잠시 후 다시 시도해 주세요.", 429);
-      if (inquiryEmailKey && inquirySender && inquiryRecipient)
-        EdgeRuntime.waitUntil(notifyInquiry(id));
+      if (inquiryTransport) EdgeRuntime.waitUntil(notifyInquiry(id));
     },
   };
 }
 
 async function notifyInquiry(id) {
   try {
-    const result = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "api-key": inquiryEmailKey },
-      body: JSON.stringify({
-        sender: { name: "다가치", email: inquirySender },
-        to: [{ email: inquiryRecipient }],
-        subject: "[다가치] 새 문의가 접수됐어요",
-        textContent: "다가치에 새 문의가 접수됐어요. Supabase 대시보드의 dagachi_inquiries 테이블에서 확인해 주세요.\n\nhttps://supabase.com/dashboard/project/vjchpaepbxwbzhygddna/editor",
-        headers: { IdempotencyKey: id },
-      }),
-      signal: AbortSignal.timeout(5000),
+    await inquiryTransport.sendMail({
+      from: { name: "다가치", address: inquiryMailbox },
+      to: inquiryMailbox,
+      subject: "[다가치] 새 문의가 접수됐어요",
+      text: "다가치에 새 문의가 접수됐어요. Supabase 대시보드의 dagachi_inquiries 테이블에서 확인해 주세요.\n\nhttps://supabase.com/dashboard/project/vjchpaepbxwbzhygddna/editor",
+      messageId: `<inquiry-${id}@gmail.com>`,
     });
-    if (!result.ok) console.error("Dagachi inquiry alert failed", result.status);
-  } catch {
-    console.error("Dagachi inquiry alert could not be delivered");
+    console.info("Dagachi inquiry alert accepted by Gmail", id);
+  } catch (error) {
+    console.error("Dagachi inquiry alert failed", id, error.code, error.responseCode);
   }
 }
 
@@ -205,6 +285,7 @@ Deno.serve(async (req) => {
   try {
     const url = new URL(req.url);
     const path = url.pathname.replace(/^(?:\/functions\/v1)?\/dagachi-api(?=\/)/, "");
+    const recovery = /^\/api\/account\/recovery\/(email|link-start|link-confirm|reset-start|reset-confirm)$/.exec(path)?.[1];
     if (!["GET", "POST"].includes(req.method)) fail("지원하지 않는 요청이에요.", 405);
     if (req.headers.get("origin") && req.headers.get("origin") !== site)
       fail("사이트에서 다시 요청해 주세요.", 403);
@@ -214,7 +295,7 @@ Deno.serve(async (req) => {
       fail("사이트에서 다시 요청해 주세요.", 401);
     let uid;
     let user;
-    if (path !== "/api/health") {
+    if (path !== "/api/health" && !recovery?.startsWith("reset-")) {
       const authorization = req.headers.get("authorization");
       if (!authorization?.startsWith("Bearer ")) fail("로그인해 주세요.", 401);
       const account = await fetch(new URL("/auth/v1/user", root), {
@@ -291,7 +372,10 @@ Deno.serve(async (req) => {
       try { input = JSON.parse(body); } catch { fail("잘못된 요청이에요."); }
       if (!input || typeof input !== "object" || Array.isArray(input)) fail("잘못된 요청이에요.");
     }
-    const result = path === "/api/account/register" && req.method === "POST"
+    if (recovery && req.method !== (recovery === "email" ? "GET" : "POST"))
+      fail("지원하지 않는 요청이에요.", 405);
+    const result = recovery ? await accountRecovery(recovery, input, user)
+      : path === "/api/account/register" && req.method === "POST"
       ? await registerAccount(user, input)
       : await api(req, path, input, uid);
     return new Response(JSON.stringify(result), { headers });

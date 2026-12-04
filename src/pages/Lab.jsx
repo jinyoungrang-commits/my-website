@@ -92,6 +92,7 @@ export function Lab() {
         {!mine && <span className="pill lime eyebrow-pill">DAGACHI LAB</span>}
         <h1>{mine ? "내 팀방" : "새 팀플을 시작해요."}</h1>
         {mine && account && !account.guest && <div className="action-row">
+          <Link to="/account/email" className="button small outline">복구용 이메일</Link>
           <button className="button small outline" disabled={loggingOut} onClick={logout}>로그아웃</button>
           <ErrorText>{logoutError}</ErrorText>
         </div>}
