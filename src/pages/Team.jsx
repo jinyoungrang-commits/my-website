@@ -24,6 +24,7 @@ const tabs = [
   ["activity", "활동 기록"],
   ["members", "팀원과 역할"],
   ["reviews", "상호 평가"],
+  ...(IS_HOSTED ? [["feedback", "교수님 피드백"]] : []),
   ["invite", "초대"],
 ];
 export function Team() {
@@ -102,8 +103,8 @@ export function Team() {
       <Header />
       <main className="team-page content-width">
         <div className="team-toolbar">
-          <Link className="back-link" to="/lab">
-            <ArrowLeft size={18} /> 실험실 홈
+          <Link className="back-link" to={IS_HOSTED ? "/lab?view=mine" : "/lab"}>
+            <ArrowLeft size={18} /> {IS_HOSTED ? "내 팀방" : "실험실 홈"}
           </Link>
           <button
             className="button small outline"
@@ -131,8 +132,8 @@ export function Team() {
         </nav>
         {readonly && (
           <p className="readonly-banner">
-            교수님으로 열람 중이에요. 활동과 상호 평가 결과를 확인할 수
-            있습니다.
+            교수님으로 참여 중이에요. 진행 상황과 상호 평가를 확인할 수 있어요.
+            {IS_HOSTED && " 교수님 피드백 탭에서 팀에 의견을 남길 수 있어요."}
           </p>
         )}
         {error && (
@@ -154,6 +155,7 @@ export function Team() {
             {tab === "activity" && <Activity {...shared} />}
             {tab === "members" && <Members {...shared} />}
             {tab === "reviews" && <Reviews {...shared} />}
+            {tab === "feedback" && <ProfessorFeedback {...shared} />}
             {tab === "invite" &&
               (leader ? (
                 <Invites {...shared} />
@@ -170,6 +172,37 @@ export function Team() {
       </main>
       <Footer />
     </>
+  );
+}
+
+function ProfessorFeedback({ team, readonly, busy, mutate }) {
+  const feedback = team.feedback ?? [];
+  async function submit(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const content = new FormData(form).get("content");
+    if (await mutate("feedback", { content }, "피드백을 남겼어요.")) form.reset();
+  }
+  return (
+    <div className="team-narrow">
+      <section className="card stack-form">
+        <h1>교수님 피드백</h1>
+        {readonly && <form className="stack-form" onSubmit={submit}>
+          <Field label="팀에게 남길 피드백" hint="팀방에 참여한 모두가 볼 수 있어요.">
+            <textarea name="content" maxLength={2000} required rows={4} />
+          </Field>
+          <button className="button lime" disabled={busy}>피드백 남기기</button>
+        </form>}
+        {feedback.length === 0 && <p className="muted">아직 남겨진 피드백이 없어요.</p>}
+        {[...feedback].reverse().map((item) => (
+          <article key={item.id} className="notice">
+            <strong>{item.authorName} 교수님</strong>{" "}
+            <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleDateString("ko-KR")}</time>
+            <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{item.content}</p>
+          </article>
+        ))}
+      </section>
+    </div>
   );
 }
 
@@ -219,9 +252,11 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
   const progress = team.tasks.length
     ? Math.round((allDone / team.tasks.length) * 100)
     : 0;
-  const myTasks = readonly
+  const myTasks = (readonly
     ? team.tasks
-    : team.tasks.filter((t) => t.assigneeId === me?.id);
+    : team.tasks.filter((t) => t.assigneeId === me?.id))
+    .slice().sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || a.date.localeCompare(b.date));
+  const nextTask = myTasks.find((task) => task.status !== "done");
   function select(value) {
     setSelected((current) =>
       current.includes(value)
@@ -250,16 +285,13 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
           </span>
         )}
       </h1>
-      {!team.assigned ? (
+      {!team.assigned && !readonly ? (
         <>
           <section className="card onboarding-invite">
-            <h2>
-              팀방이 준비됐어요.
-              <br />
-              팀원을 초대해 주세요.
-            </h2>
+            <h2>{leader ? "팀원을 초대해 주세요" : "먼저 하고 싶은 일을 골라 주세요"}</h2>
             <p className="muted">
-              링크로 들어온 팀원은 이름과 선호만 고르면 돼요.
+              {leader ? "초대 링크를 팀 채팅에 공유해 주세요."
+                : "선호를 저장하면 팀장이 참고해서 역할을 배정할 수 있어요."}
             </p>
             {leader ? (
               <>
@@ -283,6 +315,17 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
               <p className="helper">새 팀원 초대는 팀장에게 요청해 주세요.</p>
             )}
           </section>
+          {leader && (
+            <section className="card stack-form">
+              <h2>팀이 할 일 추가</h2>
+              <p className="muted">팀원이 모두 모이기 전에도 할 일을 정할 수 있어요.</p>
+              <button className="button small outline" onClick={() => setAddOpen(!addOpen)} aria-expanded={addOpen}>
+                <Plus size={18} /> 할 일 추가
+              </button>
+              {addOpen && <TaskForm team={team} me={me} leader={leader} busy={busy}
+                mutate={mutate} onDone={() => setAddOpen(false)} />}
+            </section>
+          )}
           {!readonly && (
             <section className="card preference-card">
               <h2>
@@ -378,6 +421,10 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
               {readonly ? "우리 팀이 할 일" : "내가 할 일"}{" "}
               <small>{myTasks.filter((t) => t.status !== "done").length}</small>
             </h2>
+            {!readonly && nextTask && (
+              <p className="notice">가장 가까운 마감 <strong>{nextTask.title}</strong> · {nextTask.date}
+                {daysUntil(nextTask.date) < 0 && " · 마감 지남"}</p>
+            )}
             {myTasks.length ? (
               <div className="task-list">
                 {myTasks.map((task) => (
@@ -392,7 +439,7 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
               </div>
             ) : (
               <p className="muted no-tasks">
-                아직 등록된 할 일이 없어요. 아래에서 첫 할 일을 추가해 보세요.
+                {readonly ? "아직 팀에서 등록한 할 일이 없어요." : "아직 배정된 할 일이 없어요. 할 일을 추가하거나 팀장에게 배정을 요청해 보세요."}
               </p>
             )}
             {!readonly && (

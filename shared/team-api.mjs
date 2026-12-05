@@ -284,6 +284,22 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     if (req.method === "GET" && !action) return view(team, auth, accountId);
     if (req.method !== "POST" || !action)
       fail("지원하지 않는 요청이에요.", 405);
+    if (store && action === "feedback") {
+      const professor = team.professorRequests?.[accountId];
+      if (auth.kind !== "professor" || professor?.status !== "approved")
+        fail("팀장이 승인한 교수님만 피드백을 남길 수 있어요.", 403);
+      const content = text(input.content, "피드백 내용", 2000);
+      team.feedback ||= [];
+      if (team.feedback.length >= 100) fail("팀방에 피드백을 더 저장할 수 없어요.", 409);
+      team.feedback.push({
+        id: id(),
+        authorName: professor.name,
+        content,
+        createdAt: new Date().toISOString(),
+      });
+      await save(team);
+      return view(team, auth, accountId);
+    }
     if (auth.kind === "professor") fail("교수님은 열람만 할 수 있어요.", 403);
     const me = team.members.find((m) => m.id === auth.member_id);
     if (store && action === "removemember") {
