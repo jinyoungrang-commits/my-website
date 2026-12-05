@@ -486,6 +486,10 @@ input[type="checkbox"]:disabled {
 .account-link {
   white-space: nowrap;
 }
+.page-main .account-page-title {
+  font-size: clamp(24px, 4vw, 36px);
+  margin-bottom: 16px;
+}
 .account-form {
   padding: clamp(20px, 4vw, 36px);
 }

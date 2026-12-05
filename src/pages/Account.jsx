@@ -234,8 +234,8 @@ export function AccountRecovery({ linkEmail = false }) {
             </>
           )}
           {(!signupEmail || done) && (
-            <Link className="underlined" to={signupEmail ? "/lab?view=mine" : linkEmail ? "/account" : "/login"}>
-              {signupEmail ? "내 팀방으로 이동" : linkEmail ? "내 계정으로 돌아가기" : "로그인으로 돌아가기"}
+            <Link className="underlined" to={signupEmail ? "/lab?view=mine" : linkEmail ? "/account/manage" : "/login"}>
+              {signupEmail ? "내 팀방으로 이동" : linkEmail ? "계정 관리로 돌아가기" : "로그인으로 돌아가기"}
             </Link>
           )}
         </form>

@@ -376,7 +376,7 @@ function GuestEntry() {
     </main>
   );
 }
-function AccountHome() {
+function AccountHome({ manage = false }) {
   const { account, setAccount } = useUI();
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState("");
@@ -396,17 +396,20 @@ function AccountHome() {
     <>
       <Header />
       <main className="narrow page-main">
-        <h1>내 계정</h1>
+        <h1 className="account-page-title">{manage && account && !account.guest ? "계정 관리" : "내 계정"}</h1>
         {account === undefined ? <p role="status">접속 상태 확인 중…</p> : account && !account.guest ? (
           <section className="card stack-form account-form">
             <p><strong>{account.name}</strong> 님</p>
-            <div className="action-row">
-              <Link className="button lime" to="/lab?view=mine">내 팀방</Link>
+            {manage ? <div className="action-row">
               <Link className="button outline" to="/account/email">복구용 이메일</Link>
               <button className="button outline" disabled={loggingOut} onClick={logout}>
                 {loggingOut ? "로그아웃 중…" : "로그아웃"}
               </button>
-            </div>
+              <Link className="underlined" to="/account">내 계정으로 돌아가기</Link>
+            </div> : <div className="action-row">
+              <Link className="button lime" to="/lab?view=mine">내 팀방</Link>
+              <Link className="button outline" to="/account/manage">계정 관리</Link>
+            </div>}
             <ErrorText>{error}</ErrorText>
           </section>
         ) : (
@@ -490,6 +493,7 @@ function App() {
               </>
             )}
             {IS_HOSTED && <Route path="/account" element={<AccountHome />} />}
+            {IS_HOSTED && <Route path="/account/manage" element={<AccountHome manage />} />}
             {IS_HOSTED && <Route path="/account/recovery" element={<AccountRecovery key="reset" />} />}
             {IS_HOSTED && <Route path="/account/email" element={<AccountRecovery key="link" linkEmail />} />}
             <Route path="/lab" element={<RequireAccount><Lab /></RequireAccount>} />
