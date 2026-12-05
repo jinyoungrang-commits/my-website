@@ -7,8 +7,16 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createApi } from "../shared/team-api.mjs";
 import { teamNews, unreadTopics } from "../shared/team-news.mjs";
+import { completedTaskTime, nextMeetingDate } from "../shared/team-schedule.mjs";
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "dagachi-api-"));
 const port = Number(process.env.DAGACHI_TEST_PORT || 3109);
+test("완료 기록은 확인할 수 있는 실제 완료 또는 승인 시각만 사용한다", () => {
+  const approvedAt = "2026-12-06T15:30:00.000Z";
+  assert.equal(completedTaskTime({ status: "done", date: "2026-12-06" }), null);
+  assert.equal(completedTaskTime({ status: "doing", completedAt: approvedAt }), null);
+  assert.equal(completedTaskTime({ status: "done", review: { status: "changes", reviewedAt: approvedAt } }), null);
+  assert.equal(completedTaskTime({ status: "done", review: { status: "approved", reviewedAt: approvedAt } }), approvedAt);
+});
 test("팀방 소식은 역할과 마지막으로 확인한 항목을 기준으로 표시한다", async () => {
   const first = "2026-12-06T00:00:00.000Z";
   const next = "2026-12-06T01:00:00.000Z";
@@ -124,6 +132,15 @@ test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한
   });
   const task = created.tasks[0];
   assert.equal(task.description, "서비스 비교");
+  const firstMeeting = await update("schedule", { deadline: "2026-12-10", meeting: "2099-12-05" });
+  assert.deepEqual(firstMeeting.meetings, ["2099-12-05"]);
+  const secondMeeting = await update("meeting", { date: "2099-12-08" });
+  assert.deepEqual(secondMeeting.meetings, ["2099-12-05", "2099-12-08"]);
+  assert.equal(nextMeetingDate(secondMeeting, "2099-12-06"), "2099-12-08");
+  const changedMeeting = await update("schedule", { deadline: "2026-12-10", previousMeeting: "2099-12-05", meeting: "2099-12-06" });
+  assert.deepEqual(changedMeeting.meetings, ["2099-12-06", "2099-12-08"]);
+  assert.deepEqual((await update("meeting", { date: "2099-12-08", remove: true })).meetings, ["2099-12-06"]);
+  await assert.rejects(update("meeting", { date: "2099-12-08" }, "professor"), { status: 403 });
   await assert.rejects(update("task", { id: task.id, status: "done" }), { status: 409 });
   await assert.rejects(update("task", { id: task.id, remove: true }, "other"), { status: 403 });
   const recorded = await update("activity", { linkedTaskId: task.id, title: "비교", content: "정리했어요." });
@@ -137,6 +154,11 @@ test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한
   await update("activity", { taskId: task.id, title: "제출", content: "검토 요청" }, "member", { name: "draft.pdf" });
   await assert.rejects(update("task", { id: task.id, remove: true }), { status: 409 });
   assert.equal((await update("taskreview", { id: task.id, status: "approved" }, "leader")).tasks[0].status, "done");
+  await update("assign", {}, "leader");
+  const preferences = await update("preferences", { preferences: ["PPT"] });
+  assert.equal(preferences.assigned, true);
+  assert.equal(preferences.tasks[0].assigneeId, "member");
+  assert.deepEqual(preferences.members.find(({ id }) => id === "member").preferences, ["PPT"]);
   const removed = await update("task", { id: task.id, remove: true });
   assert.equal(removed.tasks.length, 0);
   assert.equal(removed.activities[1].taskTitle, "조사");

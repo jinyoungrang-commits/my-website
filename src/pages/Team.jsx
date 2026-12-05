@@ -19,6 +19,7 @@ import { Header, Footer, Arrow, Field, Empty, ErrorText, useUI } from "../main";
 import { request, tokenFor, daysUntil, localDate, downloadAttachment } from "../api";
 import { IS_BROWSER_DEMO, IS_HOSTED, inviteUrl, logoUrl } from "../config";
 import { unreadTopics } from "../../shared/team-news.mjs";
+import { completedTaskTime, meetingDates, nextMeetingDate } from "../../shared/team-schedule.mjs";
 
 const tabs = [
   ["today", "오늘 우리 팀"],
@@ -427,7 +428,8 @@ function ActivityHeatmap({ team, selectedDate, selectDate }) {
   }
   team.activities.forEach((activity) => count(activity.authorId, activity.createdAt));
   team.tasks.forEach((task) => {
-    if (task.assigneeId && task.status === "done" && task.completedAt) count(task.assigneeId, task.completedAt);
+    const completedAt = completedTaskTime(task);
+    if (task.assigneeId && completedAt) count(task.assigneeId, completedAt);
   });
   return <section className="today-dashboard activity-heatmap" aria-labelledby="activity-heat-heading">
     <div className="today-section-head"><h2 id="activity-heat-heading">팀원 활동</h2>
@@ -468,12 +470,13 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [preferences, setPreferences] = useState(me?.preferences ?? []);
   const today = localDate();
+  const nextMeeting = nextMeetingDate(team, today);
   const end = Date.parse(today + "T12:00:00Z");
   const tasks = [...team.tasks].sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || a.date.localeCompare(b.date));
   const visible = tasks.filter((task) => filter === "all" || (filter === "mine" ? task.assigneeId === me?.id : task.status === "done"));
   const due = [
     { id: "project", title: "최종 제출일", date: team.deadline },
-    ...(team.meeting ? [{ id: "meeting", title: "팀 회의", date: team.meeting }] : []),
+    ...meetingDates(team).map((date) => ({ id: `meeting-${date}`, title: "팀 회의", date })),
     ...tasks.filter((task) => task.status !== "done"),
   ].filter((item) => item.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
   const deadline = daysUntil(team.deadline);
@@ -493,7 +496,7 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
               onClick={() => setScheduleOpen(!scheduleOpen)}>일정 수정</button>
           </div>}
         </div>
-        {team.meeting && <div><span>다음 회의</span> <time dateTime={team.meeting}>{team.meeting}</time></div>}
+        {nextMeeting && <div><span>다음 회의</span> <time dateTime={nextMeeting}>{nextMeeting}</time></div>}
       </header>
       {!readonly && scheduleOpen && <section id="today-schedule" className="today-task-section">
         <ScheduleForm {...{ team, busy, mutate }} onSaved={() => setScheduleOpen(false)} />
@@ -550,7 +553,7 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
           <details className="disclosure today-task-section"><summary>팀 달력</summary><TeamCalendar {...{ team, me, leader, readonly, mutate, busy }} /></details>
           {!readonly && <details className="disclosure today-task-section">
             <summary>역할과 일정 설정</summary>
-            {!readonly && !team.assigned && <div className="stack-form">
+            <div className="stack-form">
               <h2>하고 싶은 역할</h2>
               <div className="preferences">
                 {["자료조사", "아이디어", "PPT", "발표", "상관없음"].map((value) => (
@@ -564,11 +567,11 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
               </div>
               <div className="today-actions">
                 <button type="button" disabled={busy || !preferences.length} onClick={() => mutate("preferences", { preferences }, "선호를 저장했어요.")}>선호 저장</button>
-                {leader && <button type="button" disabled={busy} onClick={async () => {
+                {leader && !team.assigned && <button type="button" disabled={busy} onClick={async () => {
                   if (await mutate("assign", {}, "담당자를 배정했어요.")) setFilter("all");
                 }}>역할 추천</button>}
               </div>
-            </div>}
+            </div>
             {leader && team.tasks.map((task) => <TaskEdit key={task.id} {...{ task, team, busy, mutate }} />)}
           </details>}
         </div>
@@ -1146,6 +1149,7 @@ function TaskEdit({ task, team, mutate, busy, canAssign = true }) {
 }
 
 function ScheduleForm({ team, busy, mutate, onSaved }) {
+  const nextMeeting = IS_HOSTED ? nextMeetingDate(team, localDate()) : (team.meeting || "");
   async function submit(e) {
     e.preventDefault();
     const result = await mutate(
@@ -1166,8 +1170,9 @@ function ScheduleForm({ team, busy, mutate, onSaved }) {
         />
       </Field>
       <Field label="다음 회의">
-        <input name="meeting" type="date" defaultValue={team.meeting} />
+        <input name="meeting" type="date" defaultValue={nextMeeting} key={nextMeeting} />
       </Field>
+      {IS_HOSTED && <input type="hidden" name="previousMeeting" value={nextMeeting} />}
       <button className="button lime" disabled={busy}>
         일정 저장
       </button>
@@ -1189,7 +1194,8 @@ function TeamCalendar({ team, me, leader, readonly, mutate, busy }) {
     );
   }
   const entries = team.tasks.filter((t) => t.date === selected);
-  const meeting = team.meeting === selected;
+  const meetings = meetingDates(team);
+  const meeting = meetings.includes(selected);
   const deadline = team.deadline === selected;
   return (
     <div className="team-calendar">
@@ -1225,7 +1231,7 @@ function TeamCalendar({ team, me, leader, readonly, mutate, busy }) {
           const d = `${month}-${String(i + 1).padStart(2, "0")}`;
           const hasEvent =
             team.tasks.some((t) => t.date === d) ||
-            team.meeting === d ||
+            meetings.includes(d) ||
             team.deadline === d;
           return (
             <button
@@ -1245,6 +1251,11 @@ function TeamCalendar({ team, me, leader, readonly, mutate, busy }) {
         <h3>{selected}</h3>
         {IS_HOSTED && !readonly && me && <button type="button" className="button small outline"
           aria-expanded={adding} onClick={() => setAdding(!adding)}>선택한 날짜에 할 일 추가</button>}
+        {IS_HOSTED && !readonly && me && <button type="button" className="button small outline" disabled={busy}
+          onClick={() => mutate("meeting", { date: selected, remove: meeting },
+            meeting ? "회의 일정을 삭제했어요." : "선택한 날짜에 회의를 추가했어요.")}>
+          {meeting ? "선택한 날짜의 회의 삭제" : "선택한 날짜에 회의 추가"}
+        </button>}
         {IS_HOSTED && !readonly && me && adding && <TaskForm key={selected} initialDate={selected}
           {...{ team, me, leader, mutate, busy }} onDone={() => setAdding(false)} />}
         {!entries.length && !meeting && !deadline ? (
@@ -1274,8 +1285,10 @@ function Activity({ team, me, readonly, mutate, busy }) {
   const [selectedDate, setSelectedDate] = useState("");
   const activities = selectedDate ? team.activities.filter((entry) =>
     activityDay.format(new Date(entry.createdAt)) === selectedDate) : team.activities;
-  const completed = selectedDate ? team.tasks.filter((task) => task.status === "done" && task.completedAt &&
-    activityDay.format(new Date(task.completedAt)) === selectedDate) : [];
+  const completed = selectedDate ? team.tasks.filter((task) => {
+    const time = completedTaskTime(task);
+    return time && activityDay.format(new Date(time)) === selectedDate;
+  }) : [];
   async function submit(e) {
     e.preventDefault();
     const form = e.currentTarget;

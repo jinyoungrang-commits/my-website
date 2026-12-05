@@ -1,4 +1,9 @@
 import { teamNews } from "./team-news.mjs";
+import { meetingDates, nextMeetingDate } from "./team-schedule.mjs";
+
+const koreaDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
+});
 
 export const fail = (message, status = 400) => {
   const error = new Error(message);
@@ -30,6 +35,11 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       fail("올바른 날짜를 입력해 주세요.");
     return value;
   };
+  function setMeetings(team, dates) {
+    team.meetings = [...new Set(dates)].sort();
+    if (team.meetings.length > 200) fail("회의는 200개까지 등록할 수 있어요.");
+    team.meeting = nextMeetingDate(team, koreaDate.format(new Date()));
+  }
   const evaluationTime = (value) => {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))
       fail("평가 일정의 날짜와 시간을 입력해 주세요.");
@@ -596,11 +606,23 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       me.name = text(input.name, "이름", 40);
       me.role = text(input.role, "역할", 100);
       if (!store) me.deadline = date(input.deadline);
+    } else if (store && action === "meeting") {
+      const selected = date(input.date);
+      const dates = meetingDates(team);
+      setMeetings(team, input.remove === true ? dates.filter((item) => item !== selected) : [...dates, selected]);
     } else if (action === "schedule") {
       if (!store && auth.kind !== "leader")
         fail("팀장만 팀 일정을 변경할 수 있어요.", 403);
       team.deadline = date(input.deadline);
-      team.meeting = input.meeting ? date(input.meeting) : "";
+      const next = input.meeting ? date(input.meeting) : "";
+      if (store) {
+        const previous = input.previousMeeting === undefined ? team.meeting :
+          input.previousMeeting ? date(input.previousMeeting) : "";
+        const dates = meetingDates(team).filter((item) => item !== previous);
+        setMeetings(team, next ? [...dates, next] : dates);
+      } else {
+        team.meeting = next;
+      }
     } else if (action === "evaluation" || (store && action === "selfassessment")) {
       if (store && !team.finalizedAt) fail("프로젝트 마무리가 확정되면 평가할 수 있어요.", 409);
       if (store && Date.now() >= Date.parse(team.evaluationSchedule?.deadlineAt))
