@@ -1150,9 +1150,11 @@ input[type="checkbox"]:disabled {
 }
 .today-project, .today-section-head { justify-content: space-between; }
 .today-project { border-bottom: 1px solid var(--today-line); padding-bottom: 16px; margin-bottom: 20px; flex-wrap: wrap; }
-.today-project div { display: flex; align-items: center; gap: 8px; }
+.today-project > div { display: flex; align-items: center; gap: 8px; }
+.today-project > .today-project-name { display: block; min-width: 0; }
+.today-project-name p { margin: 4px 0 0; color: var(--today-muted); overflow-wrap: anywhere; white-space: pre-wrap; }
 .today-project div > span, .today-section-head > span, .today-section-head h2 small { color: var(--today-muted); }
-.today-grid { display: grid; grid-template-columns: minmax(0, 1fr) 255px; gap: 28px; }
+.today-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; }
 .today-grid > div { min-width: 0; }
 .today-section-head { margin-bottom: 12px; flex-wrap: wrap; }
 .today-scroll { overflow-x: auto; }
@@ -1173,6 +1175,11 @@ input[type="checkbox"]:disabled {
 .today-cell.level-2 { background: #b0bd9e; border-color: #b0bd9e; }
 .today-cell.level-3 { background: #647751; border-color: #647751; }
 .today-cell.current { outline: 1px solid #9a9a9a; outline-offset: 1px; }
+.activity-heatmap { margin-bottom: 24px; }
+.activity-heatmap button.today-cell { padding: 0; width: 100%; }
+.activity-heatmap button[aria-pressed="true"] { outline: 2px solid #30462c; outline-offset: 1px; }
+.activity-day { border: 0; border-radius: 4px; background: transparent; color: inherit; padding: 3px; width: 100%; white-space: nowrap; cursor: pointer; }
+.activity-feed-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .today-legend { display: flex; align-items: center; justify-content: flex-end; gap: 5px; margin-top: 9px; color: var(--today-muted); font-size: 12px; }
 .today-legend i { width: 11px; height: 11px; }
 .today-task-section { margin-top: 26px; }
@@ -1193,7 +1200,7 @@ input[type="checkbox"]:disabled {
 .today-status.done { color: #666; background: #eee; border-color: #eee; font-size: 10px; }
 .today-chip { display: inline-block; border-radius: 8px; padding: 3px 7px; background: #f3f3f3; color: #535353; font-size: 12px; white-space: nowrap; }
 .today-chip.urgent { background: #fff0ef; color: #a82b30; }
-.today-aside { border-inline-start: 1px solid var(--today-line); padding-inline-start: 20px; min-width: 0; }
+.today-aside { border-inline-end: 1px solid var(--today-line); padding-inline-end: 20px; min-width: 0; }
 .today-aside h2 { font-size: 16px; }
 .today-aside section + section { border-top: 1px solid var(--today-line); margin-top: 16px; padding-top: 14px; }
 .today-aside ul { list-style: none; margin: 6px 0 0; padding: 0; }
@@ -1206,7 +1213,7 @@ input[type="checkbox"]:disabled {
 .today-empty img { width: 72px; height: 46px; object-fit: contain; }
 @media (max-width: 900px) {
   .today-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .today-aside { border-inline-start: 0; border-top: 1px solid var(--today-line); padding: 14px 0 0; }
+  .today-aside { border-inline-end: 0; border-bottom: 1px solid var(--today-line); padding: 0 0 10px; }
 }
 .team-title {
   font-size: 30px;

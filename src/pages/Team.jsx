@@ -330,66 +330,78 @@ function ProjectFinish({ team, leader, mutate, busy }) {
   );
 }
 
-function TodayDashboard({ team, me, leader, readonly, mutate, busy, changeTab }) {
-  const [filter, setFilter] = useState("all");
+const shortTeamDate = (value) => value.slice(5).split("-").map(Number).join("/");
+const activityDay = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+function ActivityHeatmap({ team, selectedDate, selectDate }) {
+  const today = localDate();
+  const end = Date.parse(today + "T12:00:00Z");
+  const dates = Array.from({ length: 14 }, (_, index) => new Date(end - (13 - index) * 86400000).toISOString().slice(0, 10));
+  const counts = new Map();
+  for (const activity of team.activities) {
+    const key = activity.authorId + ":" + activityDay.format(new Date(activity.createdAt));
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return <section className="today-dashboard activity-heatmap" aria-labelledby="activity-heat-heading">
+    <div className="today-section-head"><h2 id="activity-heat-heading">팀원 활동</h2><span>{shortTeamDate(dates[0])}–{shortTeamDate(today)}</span></div>
+    <div className="today-scroll"><table className="today-heat">
+      <thead><tr><th scope="col">팀원</th>{dates.map((date) => <th scope="col" key={date}>
+        <button type="button" className="activity-day" aria-pressed={selectedDate === date}
+          aria-label={`${shortTeamDate(date)} 활동 기록`} onClick={() => selectDate(date)}>{shortTeamDate(date)}</button>
+      </th>)}<th scope="col">기록</th></tr></thead>
+      <tbody>{team.members.map((member) => {
+        const entries = dates.map((date) => counts.get(member.id + ":" + date) ?? 0);
+        return <tr key={member.id}>
+          <th scope="row"><span className="today-person"><span className="today-avatar" aria-hidden="true">{member.name[0]}</span>
+            <span>{member.name}<small>{member.role}</small></span></span></th>
+          {entries.map((count, index) => {
+            const date = dates[index];
+            const label = `${member.name} · ${shortTeamDate(date)} · 기록 ${count}개`;
+            return <td key={date}><button type="button" className={`today-cell level-${Math.min(count, 3)}${date === today ? " current" : ""}`}
+              title={label} aria-label={label} aria-pressed={selectedDate === date} onClick={() => selectDate(date)} /></td>;
+          })}
+          <td>{entries.reduce((sum, count) => sum + count, 0)}개</td>
+        </tr>;
+      })}</tbody>
+    </table></div>
+    <div className="today-legend">기록 적음 {[0, 1, 2, 3].map((level) => <i key={level} className={`today-cell level-${level}`} />)} 많음</div>
+  </section>;
+}
+
+function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
+  const [filter, setFilter] = useState(readonly ? "all" : "mine");
   const [expanded, setExpanded] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [preferences, setPreferences] = useState(me?.preferences ?? []);
   const today = localDate();
   const end = Date.parse(today + "T12:00:00Z");
-  const dateKey = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
-  });
-  const recordTime = new Intl.DateTimeFormat("ko-KR", {
-    timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  });
-  const dates = Array.from({ length: 14 }, (_, index) => new Date(end - (13 - index) * 86400000).toISOString().slice(0, 10));
-  const shortDate = (value) => value.slice(5).split("-").map(Number).join("/");
-  const activityCounts = new Map();
-  for (const activity of team.activities) {
-    const key = activity.authorId + ":" + dateKey.format(new Date(activity.createdAt));
-    activityCounts.set(key, (activityCounts.get(key) ?? 0) + 1);
-  }
   const tasks = [...team.tasks].sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || a.date.localeCompare(b.date));
   const visible = tasks.filter((task) => filter === "all" || (filter === "mine" ? task.assigneeId === me?.id : task.status === "done"));
   const due = tasks.filter((task) => task.status !== "done").slice(0, 3);
   const deadline = daysUntil(team.deadline);
-  const latest = team.activities[0];
-  const newestFeedback = team.feedback?.at(-1);
   const reviews = leader ? tasks.filter((task) => task.review?.status === "pending") : [];
   const avatar = (name) => <span className="today-avatar" aria-hidden="true">{name?.[0] || "·"}</span>;
   const taskDate = (task) => <time dateTime={task.date} className={`today-chip${task.status !== "done" && daysUntil(task.date) <= 2 ? " urgent" : ""}`}>
-    {shortDate(task.date)}{task.status !== "done" && task.date < today ? " · 지남" : ""}
+    {shortTeamDate(task.date)}{task.status !== "done" && task.date < today ? " · 지남" : ""}
   </time>;
   return (
     <div className="today-dashboard">
       <header className="today-project">
-        <h1>{team.name}</h1>
-        <div><span>최종 마감</span> <time dateTime={team.deadline}>{shortDate(team.deadline)}</time>{" "}
+        <div className="today-project-name"><h1>{team.name}</h1><p>{team.topic}</p></div>
+        <div><span>최종 마감</span> <time dateTime={team.deadline}>{shortTeamDate(team.deadline)}</time>{" "}
           <strong className={`today-chip${deadline <= 5 ? " urgent" : ""}`}>{deadline === 0 ? "오늘" : deadline > 0 ? `D-${deadline}` : `D+${-deadline}`}</strong>
         </div>
       </header>
       <div className="today-grid">
+        <aside className="today-aside">
+          <section><h2>다음 마감</h2>{due.length ? <ul>{due.map((task) => <li key={task.id}>{task.title}{taskDate(task)}</li>)}</ul>
+            : <p>예정된 마감이 없어요.</p>}</section>
+        </aside>
         <div>
-          <section aria-labelledby="today-activity-heading">
-            <div className="today-section-head"><h2 id="today-activity-heading">팀원 활동</h2><span>{shortDate(dates[0])}–{shortDate(today)}</span></div>
-            <div className="today-scroll"><table className="today-heat">
-              <thead><tr><th scope="col">팀원</th>{dates.map((date) => <th scope="col" key={date}>{shortDate(date)}</th>)}<th scope="col">기록</th></tr></thead>
-              <tbody>{team.members.map((member) => {
-                const counts = dates.map((date) => activityCounts.get(member.id + ":" + date) ?? 0);
-                return <tr key={member.id}>
-                  <th scope="row"><span className="today-person">{avatar(member.name)}<span>{member.name}<small>{member.role}</small></span></span></th>
-                  {counts.map((count, index) => <td key={dates[index]}><span className={`today-cell level-${Math.min(count, 3)}${index === 13 ? " current" : ""}`}
-                    role="img" title={`${member.name} · ${shortDate(dates[index])} · 기록 ${count}개`}
-                    aria-label={`${member.name} · ${shortDate(dates[index])} · 기록 ${count}개`} /></td>)}
-                  <td>{counts.reduce((sum, count) => sum + count, 0)}개</td>
-                </tr>;
-              })}</tbody>
-            </table></div>
-            <div className="today-legend">기록 적음 {[0, 1, 2, 3].map((level) => <i key={level} className={`today-cell level-${level}`} />)} 많음</div>
-          </section>
-          <section className="today-task-section" aria-labelledby="today-task-heading">
-            <div className="today-section-head"><h2 id="today-task-heading">할 일 <small>{visible.length}</small></h2>
+          <section aria-labelledby="today-task-heading">
+            <div className="today-section-head"><h2 id="today-task-heading">{filter === "mine" ? "내 할 일" : "할 일"} <small>{visible.length}</small></h2>
               <div className="today-actions">
                 {["all", ...(!readonly ? ["mine"] : []), "done"].map((key) => (
                   <button type="button" key={key} aria-pressed={filter === key} onClick={() => { setFilter(key); setExpanded(""); }}>
@@ -424,11 +436,13 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy, changeTab })
               <strong>{tasks.length ? "이 조건에 해당하는 할 일이 없어요" : "아직 할 일이 없어요"}</strong>
             </div>}
           </section>
-          {reviews.length > 0 && <section className="today-task-section"><h2>검토 요청 {reviews.length}</h2>
+          {leader && <section className="today-task-section"><h2>팀장 검토 대기 <small>{reviews.length}</small></h2>
+            {!reviews.length && <p className="muted">검토할 결과물이 없어요.</p>}
             {reviews.map((task) => <ReviewRequest key={task.id} {...{ task, team, busy, mutate }} />)}
           </section>}
-          <details className="disclosure today-task-section">
-            <summary>팀 일정과 역할</summary>
+          <details className="disclosure today-task-section"><summary>팀 달력</summary><TeamCalendar team={team} /></details>
+          {!readonly && (leader || !team.assigned) && <details className="disclosure today-task-section">
+            <summary>역할과 일정 설정</summary>
             {!readonly && !team.assigned && <div className="stack-form">
               <h2>하고 싶은 역할</h2>
               <div className="preferences">
@@ -446,23 +460,11 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy, changeTab })
                 {leader && <button type="button" disabled={busy || !me?.preferences.length} onClick={() => mutate("assign", {}, "역할을 배정했어요.")}>역할 추천</button>}
               </div>
             </div>}
-            <TeamCalendar team={team} />
             {leader && <><ScheduleForm {...{ team, busy, mutate }} />
               {team.tasks.map((task) => <TaskEdit key={task.id} {...{ task, team, busy, mutate }} />)}
             </>}
-          </details>
+          </details>}
         </div>
-        <aside className="today-aside">
-          <section><h2>다음 마감</h2>{due.length ? <ul>{due.map((task) => <li key={task.id}>{task.title}{taskDate(task)}</li>)}</ul>
-            : <p>예정된 마감이 없어요.</p>}</section>
-          <section><h2>최근 기록</h2>{latest ? <div className="today-record">
-            {avatar(latest.authorName)}<div><button type="button" onClick={() => changeTab("activity")}>{latest.title}</button>
-              <small>{latest.authorName} · {recordTime.format(new Date(latest.createdAt))}</small></div>
-          </div> : <p>아직 공유된 기록이 없어요.</p>}</section>
-          {newestFeedback && <section><h2>교수님 피드백</h2><p>{newestFeedback.content.slice(0, 90)}{newestFeedback.content.length > 90 ? "…" : ""}</p>
-            <button type="button" onClick={() => changeTab("feedback")}>피드백 보기</button>
-          </section>}
-        </aside>
       </div>
     </div>
   );
@@ -1130,6 +1132,9 @@ function TeamCalendar({ team }) {
 function Activity({ team, me, readonly, mutate, busy }) {
   const { notify } = useUI();
   const [downloading, setDownloading] = useState("");
+  const [selectedDate, setSelectedDate] = useState("");
+  const activities = selectedDate ? team.activities.filter((entry) =>
+    activityDay.format(new Date(entry.createdAt)) === selectedDate) : team.activities;
   async function submit(e) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -1148,12 +1153,17 @@ function Activity({ team, me, readonly, mutate, busy }) {
     if (result) form.reset();
   }
   return (
+    <>
+    {IS_HOSTED && <ActivityHeatmap team={team} selectedDate={selectedDate} selectDate={setSelectedDate} />}
     <div
       className={`two-columns activity-layout ${readonly ? "read-only-columns" : ""}`}
     >
       <section className="card activity-feed">
-        <h2>함께한 과정</h2>
-        {!team.activities.length ? (
+        <div className="activity-feed-heading">
+          <h2>{selectedDate ? `${shortTeamDate(selectedDate)} 활동 기록` : "함께한 과정"}</h2>
+          {selectedDate && <button type="button" className="underlined" onClick={() => setSelectedDate("")}>전체 기록 보기</button>}
+        </div>
+        {selectedDate && !activities.length ? <p role="status">이 날짜에 남긴 기록이 없어요.</p> : !activities.length ? (
           <Empty icon={NotebookPen} title="첫 기록을 기다리고 있어요">
             완성본이 아니어도 괜찮아요.
             <br />
@@ -1161,7 +1171,7 @@ function Activity({ team, me, readonly, mutate, busy }) {
           </Empty>
         ) : (
           <div className="activity-items">
-            {team.activities.map((a) => (
+            {activities.map((a) => (
               <article className="activity-item" key={a.id}>
                 <div className="activity-author">
                   <span className="avatar small-avatar">{a.authorName[0]}</span>
@@ -1243,6 +1253,7 @@ function Activity({ team, me, readonly, mutate, busy }) {
         </form>
       )}
     </div>
+    </>
   );
 }
 function Members({ team, me, leader, readonly, mutate, busy }) {
