@@ -1436,6 +1436,35 @@ function EvaluationSchedule({ team, readonly, mutate, busy }) {
   </section>;
 }
 
+function EvaluationProgress({ team }) {
+  const memberIds = new Set(team.members.map(({ id }) => id));
+  const required = Math.max(0, memberIds.size - 1);
+  const submissions = new Map();
+  for (const { authorId, targetId, createdAt } of team.evaluations) {
+    if (createdAt < team.finalizedAt || authorId === targetId ||
+        !memberIds.has(authorId) || !memberIds.has(targetId)) continue;
+    if (!submissions.has(authorId)) submissions.set(authorId, new Set());
+    submissions.get(authorId).add(targetId);
+  }
+  const completed = team.members.filter(({ id }) => submissions.get(id)?.size === required).length;
+  return <section className="card evaluation-progress" aria-labelledby="evaluation-progress-title">
+    <h2 id="evaluation-progress-title">팀원별 평가 제출 현황</h2>
+    {!team.finalizedAt ? <p>프로젝트 마무리가 확정되면 제출 현황을 볼 수 있어요.</p> :
+      required === 0 ? <p>평가할 동료가 없어요.</p> : <>
+        <p><strong>{completed} / {team.members.length}명</strong> 제출 완료</p>
+        <ul>
+          {team.members.map(({ id, name }) => {
+            const count = submissions.get(id)?.size ?? 0;
+            return <li key={id}>
+              <strong>{name}</strong>
+              <span>{count === required ? "제출 완료" : count > 0 ? "일부 제출" : "미제출"} · {count}/{required}명</span>
+            </li>;
+          })}
+        </ul>
+      </>}
+  </section>;
+}
+
 function Reviews({ team, me, readonly, mutate, busy }) {
   const targets = team.members.filter((m) => m.id !== me?.id);
   const [targetId, setTargetId] = useState(targets[0]?.id || "");
@@ -1457,6 +1486,8 @@ function Reviews({ team, me, readonly, mutate, busy }) {
     if (result) form.reset();
   }
   return (
+    <>
+    {IS_HOSTED && readonly && <EvaluationProgress team={team} />}
     <div className="two-columns review-layout">
       <section className="card review-results">
         <h2>{readonly ? "상호 평가 결과" : "내가 작성한 평가"}</h2>
@@ -1573,6 +1604,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
       {!readonly && team.finalizedAt && !team.evaluationOpen && <p>상호 평가 제출이 마감됐어요.</p>}
       </div>
     </div>
+    </>
   );
 }
 function CopyButton({ text, children, className = "outline", icon = false }) {

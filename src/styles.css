@@ -1804,6 +1804,17 @@ input[type="checkbox"]:disabled {
 .review-description {
   margin-top: 18px;
 }
+.evaluation-progress { margin-bottom: 20px; }
+.evaluation-progress ul { list-style: none; padding: 0; margin: 12px 0 0; }
+.evaluation-progress li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 8px 0;
+  border-top: 1px solid #eaeaea;
+  overflow-wrap: anywhere;
+}
 .review-results .empty {
   font-size: 18px;
   font-weight: 350;
