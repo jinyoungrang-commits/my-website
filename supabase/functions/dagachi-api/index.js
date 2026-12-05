@@ -371,6 +371,7 @@ Deno.serve(async (req) => {
       try {
         const result = await api(req, path, {
           title: form.get("title"), content: form.get("content"), taskId: form.get("taskId"),
+          linkedTaskId: form.get("linkedTaskId"),
         }, uid, attachment);
         return new Response(JSON.stringify(result), { headers });
       } catch (error) {

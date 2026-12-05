@@ -280,7 +280,7 @@ function ResultDownload({ team, activity }) {
   </button>;
 }
 
-function ProjectFinish({ team, leader, mutate, busy }) {
+function ProjectFinish({ team, me, leader, readonly, mutate, busy }) {
   const project = team.finish;
   const files = team.activities.filter((item) => item.attachment);
   const result = files.find((item) => item.id === project?.activityId);
@@ -315,6 +315,21 @@ function ProjectFinish({ team, leader, mutate, busy }) {
           </form>
         </details>}
       </section>
+      {IS_HOSTED && <section className="card stack-form">
+        <h2>팀원별 회고</h2>
+        {team.members.map((member) => <article key={member.id}>
+          <h3>{member.name}</h3>
+          <p className="activity-content">{team.reflections?.[member.id]?.text || "아직 회고가 없어요."}</p>
+        </article>)}
+        {!readonly && me && <form className="stack-form" onSubmit={async (event) => {
+          event.preventDefault();
+          await mutate("reflection", Object.fromEntries(new FormData(event.currentTarget)), "내 회고를 저장했어요.");
+        }}>
+          <Field label="내 회고"><textarea name="reflection" required maxLength={4000}
+            defaultValue={team.reflections?.[me.id]?.text} /></Field>
+          <button className="button outline" disabled={busy}>내 회고 저장</button>
+        </form>}
+      </section>}
       <section className="card stack-form">
         <h2>팀원과 역할</h2>
         <ul>{team.members.map((member) => <li key={member.id}>{member.name} · {member.role}</li>)}</ul>
@@ -391,13 +406,14 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
     <div className="today-dashboard">
       <header className="today-project">
         <div className="today-project-name"><h1>{team.name}</h1><p>{team.topic}</p></div>
-        <div><span>최종 제출일</span> <time dateTime={team.deadline}>{shortTeamDate(team.deadline)}</time>{" "}
+        <div><span>최종 제출일</span> <time dateTime={team.deadline}>{team.deadline}</time>{" "}
           <strong className={`today-chip${deadline <= 5 ? " urgent" : ""}`}>{deadline === 0 ? "오늘" : deadline > 0 ? `D-${deadline}` : `D+${-deadline}`}</strong>
           {!readonly && <div className="today-actions">
             <button type="button" aria-expanded={scheduleOpen} aria-controls="today-schedule"
               onClick={() => setScheduleOpen(!scheduleOpen)}>일정 수정</button>
           </div>}
         </div>
+        {team.meeting && <div><span>다음 회의</span> <time dateTime={team.meeting}>{team.meeting}</time></div>}
       </header>
       {!readonly && scheduleOpen && <section id="today-schedule" className="today-task-section">
         <ScheduleForm {...{ team, busy, mutate }} onSaved={() => setScheduleOpen(false)} />
@@ -436,7 +452,7 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
                       <small className="today-new">최근 배정</small>}
                   </button></td><td><span className="today-person">{avatar(member?.name)}<span>{member?.name || "미배정"}</span></span></td>
                     <td>{taskDate(task)}</td></tr>
-                  {expanded === task.id && <tr><td colSpan={3}><TaskRow {...{ task, team, busy, mutate }} readonly={!canEdit} /></td></tr>}
+                  {expanded === task.id && <tr><td colSpan={3}><TaskRow {...{ task, team, busy, mutate, leader }} readonly={!canEdit} /></td></tr>}
                 </React.Fragment>;
               })}</tbody>
             </table></div> : <div className="today-empty">
@@ -807,7 +823,7 @@ function TaskList({ tasks, ...props }) {
   </div>;
 }
 
-function TaskRow({ task, team, readonly, busy, mutate }) {
+function TaskRow({ task, team, readonly, busy, mutate, leader }) {
   const remaining = daysUntil(task.date);
   const done = task.status === "done";
   const review = task.review;
@@ -828,6 +844,17 @@ function TaskRow({ task, team, readonly, busy, mutate }) {
                 : `${Math.abs(remaining)}일 지남`}
         </span>
         <h3>{task.title}</h3>
+        {task.description && <p className="activity-content">{task.description}</p>}
+        {task.requiresDeliverable && <p>결과물 제출과 팀장 검토가 필요해요.</p>}
+        {IS_HOSTED && !readonly && <details className="disclosure">
+          <summary>할 일 수정·삭제</summary>
+          <TaskEdit {...{ task, team, mutate, busy }} canAssign={leader} />
+          <button type="button" className="text-button" disabled={busy || review?.status === "pending"}
+            onClick={() => {
+              if (window.confirm("할 일을 삭제할까요? 연결된 활동 기록은 보관돼요."))
+                mutate("task", { id: task.id, remove: true }, "할 일을 삭제했어요.");
+            }}>할 일 삭제</button>
+        </details>}
         {IS_HOSTED && review && <p>
           {review.status === "pending" ? "검토 대기 중" : review.status === "changes" ? "수정 요청됨" : "검토 완료"}
           {review.note && <> · {review.note}</>}
@@ -858,7 +885,7 @@ function TaskRow({ task, team, readonly, busy, mutate }) {
       <div className="task-actions">
         {!readonly && (
           <>
-            <button
+            {(done || !task.requiresDeliverable) && <button
               className={`button ${done ? "outline" : "lime"}`}
               disabled={busy || awaitingReview}
               onClick={() =>
@@ -873,7 +900,7 @@ function TaskRow({ task, team, readonly, busy, mutate }) {
             >
               <Check size={18} />
               {done ? "완료 취소" : "완료하기"}
-            </button>
+            </button>}
             {!done && (
               <button
                 disabled={busy || task.status === "doing"}
@@ -900,12 +927,25 @@ function TaskRow({ task, team, readonly, busy, mutate }) {
     </article>
   );
 }
+function TaskDescriptionFields({ task }) {
+  return <>
+    <Field label="할 일 설명"><textarea name="description" maxLength={2000} rows={2} defaultValue={task?.description} /></Field>
+    <label><input type="checkbox" name="requiresDeliverable" defaultChecked={task?.requiresDeliverable} /> 결과물 제출과 검토 필요</label>
+  </>;
+}
+
+function taskFields(form) {
+  const fields = new FormData(form);
+  const values = Object.fromEntries(fields);
+  return IS_HOSTED ? { ...values, requiresDeliverable: fields.has("requiresDeliverable") } : values;
+}
+
 function TaskForm({ team, me, leader, mutate, busy, onDone }) {
   async function submit(e) {
     e.preventDefault();
     const result = await mutate(
       "task",
-      Object.fromEntries(new FormData(e.currentTarget)),
+      taskFields(e.currentTarget),
       "할 일을 추가했어요.",
     );
     if (result) onDone();
@@ -920,6 +960,7 @@ function TaskForm({ team, me, leader, mutate, busy, onDone }) {
           placeholder="예: 발표 자료 초안 만들기"
         />
       </Field>
+      {IS_HOSTED && <TaskDescriptionFields />}
       <div className="form-grid">
         <Field label="마감일">
           <input
@@ -974,12 +1015,12 @@ function TaskOverview({ team }) {
     </div>
   );
 }
-function TaskEdit({ task, team, mutate, busy }) {
+function TaskEdit({ task, team, mutate, busy, canAssign = true }) {
   async function submit(e) {
     e.preventDefault();
     await mutate(
       "task",
-      { id: task.id, ...Object.fromEntries(new FormData(e.currentTarget)) },
+      { id: task.id, ...taskFields(e.currentTarget) },
       "할 일을 수정했어요.",
     );
   }
@@ -993,7 +1034,8 @@ function TaskEdit({ task, team, mutate, busy }) {
           maxLength={150}
         />
       </Field>
-      <Field label="담당자">
+      {IS_HOSTED && <TaskDescriptionFields task={task} />}
+      {canAssign && <Field label="담당자">
         <select
           name="assigneeId"
           defaultValue={task.assigneeId || team.members[0].id}
@@ -1007,7 +1049,7 @@ function TaskEdit({ task, team, mutate, busy }) {
             </option>
           ))}
         </select>
-      </Field>
+      </Field>}
       <Field label="마감일">
         <input name="date" type="date" defaultValue={task.date} required />
       </Field>
@@ -1194,6 +1236,7 @@ function Activity({ team, me, readonly, mutate, busy }) {
                   </time>
                 </div>
                 <h3>{a.title}</h3>
+                {a.taskId && <p className="helper">관련 할 일 · {team.tasks.find((task) => task.id === a.taskId)?.title || a.taskTitle || "삭제된 할 일"}</p>}
                 <p className="activity-content">{a.content}</p>
                 {a.attachment && IS_HOSTED && (
                   <button className="button small outline" disabled={Boolean(downloading)} onClick={async () => {
@@ -1223,6 +1266,12 @@ function Activity({ team, me, readonly, mutate, busy }) {
       {!readonly && (
         <form className="card stack-form activity-form" onSubmit={submit}>
           <h2>오늘의 과정 남기기</h2>
+          {IS_HOSTED && team.tasks.length > 0 && <Field label="관련 할 일 (선택)">
+            <select name="linkedTaskId" defaultValue="">
+              <option value="">선택 안 함</option>
+              {team.tasks.map((task) => <option value={task.id} key={task.id}>{task.title}</option>)}
+            </select>
+          </Field>}
           <Field label="활동 제목">
             <input
               name="title"

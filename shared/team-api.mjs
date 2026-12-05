@@ -381,6 +381,10 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         activityId, link, reflection: text(input.reflection, "팀 회고", 4000),
         updatedAt: new Date().toISOString(),
       };
+    } else if (store && action === "reflection") {
+      const reflection = text(input.reflection, "내 회고", 4000);
+      team.reflections ||= {};
+      team.reflections[me.id] = { text: reflection, updatedAt: new Date().toISOString() };
     } else if (store && action === "taskreview") {
       if (auth.kind !== "leader") fail("팀장만 검토 결과를 남길 수 있어요.", 403);
       const task = team.tasks.find((item) => item.id === input.id);
@@ -397,8 +401,14 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         if (!task) fail("할 일을 찾을 수 없어요.", 404);
         if (auth.kind !== "leader" && task.assigneeId !== me.id)
           fail("내 할 일만 변경할 수 있어요.", 403);
+        if (store && input.remove === true) {
+          if (task.review?.status === "pending") fail("검토 중인 할 일은 검토를 마친 뒤 삭제해 주세요.", 409);
+          team.tasks = team.tasks.filter((item) => item.id !== task.id);
+          await save(team);
+          return view(team, auth, accountId);
+        }
         if (input.status) {
-          if (store && input.status === "done" && ["pending", "changes"].includes(task.review?.status))
+          if (store && input.status === "done" && (task.requiresDeliverable || ["pending", "changes"].includes(task.review?.status)))
             fail("결과물 검토를 먼저 마쳐 주세요.", 409);
           if (!["todo", "doing", "done"].includes(input.status))
             fail("올바른 상태를 선택해 주세요.");
@@ -406,6 +416,10 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         }
         if (input.title !== undefined)
           task.title = text(input.title, "할 일", 150);
+        if (store && input.description !== undefined)
+          task.description = text(input.description, "할 일 설명", 2000, true);
+        if (store && typeof input.requiresDeliverable === "boolean")
+          task.requiresDeliverable = input.requiresDeliverable;
         if (input.date !== undefined) task.date = date(input.date);
         if (input.assigneeId !== undefined && auth.kind === "leader") {
           if (input.assigneeId !== task.assigneeId && !team.members.some((m) => m.id === input.assigneeId))
@@ -426,6 +440,10 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         team.tasks.push({
           id: id(),
           title: text(input.title, "할 일", 150),
+          ...(store ? {
+            description: text(input.description || "", "할 일 설명", 2000, true),
+            requiresDeliverable: input.requiresDeliverable === true,
+          } : {}),
           date: date(input.date),
           category: "직접 추가",
           assigneeId,
@@ -434,6 +452,10 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         });
       }
     } else if (action === "activity") {
+      const linkedTask = store && input.linkedTaskId
+        ? team.tasks.find((item) => item.id === input.linkedTaskId)
+        : null;
+      if (store && input.linkedTaskId && !linkedTask) fail("연결할 할 일을 찾을 수 없어요.", 404);
       const resultTask = store && input.taskId
         ? team.tasks.find((item) => item.id === input.taskId)
         : null;
@@ -442,6 +464,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         if (auth.kind !== "leader" && resultTask.assigneeId !== me.id)
           fail("내가 맡은 할 일에만 결과물을 올릴 수 있어요.", 403);
         if (!attachment) fail("검토받을 파일을 첨부해 주세요.");
+        if (resultTask.review?.status === "pending") fail("이미 검토를 요청한 할 일이에요.", 409);
         if (resultTask.status === "done") fail("완료된 할 일은 다시 연 뒤 제출해 주세요.", 409);
       }
       const link = text(input.link || "", "자료 링크", 2000, true);
@@ -463,7 +486,10 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         content: text(input.content, "활동 내용", 10000),
         link,
         ...(attachment ? { attachment } : {}),
-        ...(resultTask ? { taskId: resultTask.id } : {}),
+        ...((resultTask || linkedTask) ? {
+          taskId: (resultTask || linkedTask).id,
+          taskTitle: (resultTask || linkedTask).title,
+        } : {}),
         createdAt: new Date().toISOString(),
       });
       if (resultTask) {

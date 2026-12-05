@@ -8,6 +8,47 @@ import { DatabaseSync } from "node:sqlite";
 import { createApi } from "../shared/team-api.mjs";
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "dagachi-api-"));
 const port = Number(process.env.DAGACHI_TEST_PORT || 3109);
+test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한다", async () => {
+  const members = ["leader", "member", "other"].map((id) => ({ id, name: id }));
+  let room = { id: "abc", createdAt: "2026-12-05T00:00:00Z", members, tasks: [], activities: [], evaluations: [],
+    professorRequests: { professor: { status: "approved" } } };
+  let counter = 0;
+  const api = createApi(null, {
+    accountTeams: true,
+    randomHex: () => String(++counter),
+    store: {
+      read: async () => structuredClone(room),
+      save: async (value) => { room = value; },
+      membership: async (account) => ({
+        kind: ["leader", "professor"].includes(account) ? account : "member",
+        member_id: account,
+      }),
+    },
+  });
+  const update = (action, input, account = "member", attachment) =>
+    api({ method: "POST" }, `/api/teams/abc/${action}`, input, account, attachment);
+  const created = await update("task", {
+    title: "조사", date: "2026-12-10", description: "서비스 비교", requiresDeliverable: true,
+  });
+  const task = created.tasks[0];
+  assert.equal(task.description, "서비스 비교");
+  await assert.rejects(update("task", { id: task.id, status: "done" }), { status: 409 });
+  await assert.rejects(update("task", { id: task.id, remove: true }, "other"), { status: 403 });
+  const recorded = await update("activity", { linkedTaskId: task.id, title: "비교", content: "정리했어요." });
+  assert.equal(recorded.activities[0].taskId, task.id);
+  assert.equal(recorded.tasks[0].review, undefined);
+  await update("activity", { taskId: task.id, title: "제출", content: "검토 요청" }, "member", { name: "draft.pdf" });
+  await assert.rejects(update("task", { id: task.id, remove: true }), { status: 409 });
+  assert.equal((await update("taskreview", { id: task.id, status: "approved" }, "leader")).tasks[0].status, "done");
+  const removed = await update("task", { id: task.id, remove: true });
+  assert.equal(removed.tasks.length, 0);
+  assert.equal(removed.activities[1].taskTitle, "조사");
+  await update("reflection", { reflection: "자료 조사를 맡았어요." });
+  const reflected = await update("reflection", { reflection: "발표를 맡았어요." }, "other");
+  assert.equal(reflected.reflections.member.text, "자료 조사를 맡았어요.");
+  assert.equal(reflected.reflections.other.text, "발표를 맡았어요.");
+  await assert.rejects(update("reflection", { reflection: "평가" }, "professor"), { status: 403 });
+});
 test("초대 링크의 재입장 확인은 참여 정보를 변경하지 않는다", async () => {
   const team = {
     id: "team", memberCode: "M-123", professorCode: "P-123",
