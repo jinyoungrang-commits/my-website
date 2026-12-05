@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { Header, Footer, Arrow, Field, Empty, ErrorText, useUI } from "../main";
 import { request, tokenFor, daysUntil, localDate, downloadAttachment } from "../api";
-import { IS_BROWSER_DEMO, IS_HOSTED, inviteUrl } from "../config";
+import { IS_BROWSER_DEMO, IS_HOSTED, inviteUrl, logoUrl } from "../config";
 
 const tabs = [
   ["today", "오늘 우리 팀"],
@@ -170,7 +170,7 @@ export function Team() {
         )}
         {team && (
           <div className="tab-content" key={`${teamId}-${tab}`}>
-            {tab === "today" && <Today {...shared} />}
+            {tab === "today" && (IS_HOSTED ? <TodayDashboard {...shared} /> : <Today {...shared} />)}
             {tab === "activity" && <Activity {...shared} />}
             {tab === "members" && <Members {...shared} />}
             {tab === "reviews" && <Reviews {...shared} />}
@@ -330,39 +330,141 @@ function ProjectFinish({ team, leader, mutate, busy }) {
   );
 }
 
-function TeamNext({ team, myTasks, leader, readonly, me, busy, mutate, changeTab }) {
-  const cutoff = Date.now() - 7 * 86400000;
-  const due = myTasks.filter((task) => task.status !== "done" && daysUntil(task.date) <= 3);
-  const recent = readonly ? [] : myTasks.filter((task) =>
-    task.status !== "done" && Date.parse(task.assignedAt) > cutoff && !due.includes(task));
-  const feedback = (team.feedback ?? []).filter((item) => Date.parse(item.createdAt) > cutoff).at(-1);
-  const reviews = leader ? team.tasks.filter((task) => task.review?.status === "pending") : [];
+function TodayDashboard({ team, me, leader, readonly, mutate, busy, changeTab }) {
+  const [filter, setFilter] = useState("all");
+  const [expanded, setExpanded] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
+  const [preferences, setPreferences] = useState(me?.preferences ?? []);
+  const today = localDate();
+  const end = Date.parse(today + "T12:00:00Z");
+  const dateKey = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
+  });
+  const recordTime = new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+  const dates = Array.from({ length: 14 }, (_, index) => new Date(end - (13 - index) * 86400000).toISOString().slice(0, 10));
+  const shortDate = (value) => value.slice(5).split("-").map(Number).join("/");
+  const activityCounts = new Map();
+  for (const activity of team.activities) {
+    const key = activity.authorId + ":" + dateKey.format(new Date(activity.createdAt));
+    activityCounts.set(key, (activityCounts.get(key) ?? 0) + 1);
+  }
+  const tasks = [...team.tasks].sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || a.date.localeCompare(b.date));
+  const visible = tasks.filter((task) => filter === "all" || (filter === "mine" ? task.assigneeId === me?.id : task.status === "done"));
+  const due = tasks.filter((task) => task.status !== "done").slice(0, 3);
+  const deadline = daysUntil(team.deadline);
+  const latest = team.activities[0];
+  const newestFeedback = team.feedback?.at(-1);
+  const reviews = leader ? tasks.filter((task) => task.review?.status === "pending") : [];
+  const avatar = (name) => <span className="today-avatar" aria-hidden="true">{name?.[0] || "·"}</span>;
+  const taskDate = (task) => <time dateTime={task.date} className={`today-chip${task.status !== "done" && daysUntil(task.date) <= 2 ? " urgent" : ""}`}>
+    {shortDate(task.date)}{task.status !== "done" && task.date < today ? " · 지남" : ""}
+  </time>;
   return (
-    <section className="card stack-form team-next">
-      <h2>{readonly ? "팀 진행 요약" : "다음에 할 일"}</h2>
-      {due.length > 0 && <div>
-        <strong>가까운 마감</strong>
-        <ul>{due.slice(0, 5).map((task) => (
-          <li key={task.id} className={daysUntil(task.date) < 0 ? "deadline-alert" : ""}>
-            {daysUntil(task.date) < 0 && <span aria-hidden="true">⏰ </span>}{task.title} · {task.date}
-            {daysUntil(task.date) < 0 ? " (마감 지남)" : daysUntil(task.date) === 0 ? " (오늘 마감)" : ""}
-          </li>
-        ))}</ul>
-      </div>}
-      {recent.length > 0 && <p>최근 7일 배정 · {recent.slice(0, 3).map((task) => task.title).join(", ")}
-        {recent.length > 3 && ` 외 ${recent.length - 3}건`}</p>}
-      {feedback && <div>
-        <strong>최근 교수님 피드백</strong>
-        <p className="activity-content">{feedback.content.slice(0, 180)}{feedback.content.length > 180 ? "…" : ""}</p>
-        <button className="underlined" onClick={() => changeTab("feedback")}>피드백 전체 보기</button>
-      </div>}
-      {reviews.map((task) => <ReviewRequest key={task.id} {...{ task, team, busy, mutate }} />)}
-      {!due.length && !recent.length && !feedback && !reviews.length && (
-        <p className="muted">{!readonly && !team.assigned && !me?.preferences.length
-          ? "하고 싶은 역할을 골라 팀에 알려 주세요."
-          : "가까운 마감이나 새로 확인할 기록이 없어요."}</p>
-      )}
-    </section>
+    <div className="today-dashboard">
+      <header className="today-project">
+        <h1>{team.name}</h1>
+        <div><span>최종 마감</span> <time dateTime={team.deadline}>{shortDate(team.deadline)}</time>{" "}
+          <strong className={`today-chip${deadline <= 5 ? " urgent" : ""}`}>{deadline === 0 ? "오늘" : deadline > 0 ? `D-${deadline}` : `D+${-deadline}`}</strong>
+        </div>
+      </header>
+      <div className="today-grid">
+        <div>
+          <section aria-labelledby="today-activity-heading">
+            <div className="today-section-head"><h2 id="today-activity-heading">팀원 활동</h2><span>{shortDate(dates[0])}–{shortDate(today)}</span></div>
+            <div className="today-scroll"><table className="today-heat">
+              <thead><tr><th scope="col">팀원</th>{dates.map((date) => <th scope="col" key={date}>{shortDate(date)}</th>)}<th scope="col">기록</th></tr></thead>
+              <tbody>{team.members.map((member) => {
+                const counts = dates.map((date) => activityCounts.get(member.id + ":" + date) ?? 0);
+                return <tr key={member.id}>
+                  <th scope="row"><span className="today-person">{avatar(member.name)}<span>{member.name}<small>{member.role}</small></span></span></th>
+                  {counts.map((count, index) => <td key={dates[index]}><span className={`today-cell level-${Math.min(count, 3)}${index === 13 ? " current" : ""}`}
+                    role="img" title={`${member.name} · ${shortDate(dates[index])} · 기록 ${count}개`}
+                    aria-label={`${member.name} · ${shortDate(dates[index])} · 기록 ${count}개`} /></td>)}
+                  <td>{counts.reduce((sum, count) => sum + count, 0)}개</td>
+                </tr>;
+              })}</tbody>
+            </table></div>
+            <div className="today-legend">기록 적음 {[0, 1, 2, 3].map((level) => <i key={level} className={`today-cell level-${level}`} />)} 많음</div>
+          </section>
+          <section className="today-task-section" aria-labelledby="today-task-heading">
+            <div className="today-section-head"><h2 id="today-task-heading">할 일 <small>{visible.length}</small></h2>
+              <div className="today-actions">
+                {["all", ...(!readonly ? ["mine"] : []), "done"].map((key) => (
+                  <button type="button" key={key} aria-pressed={filter === key} onClick={() => { setFilter(key); setExpanded(""); }}>
+                    {{all:"전체",mine:"내 할 일",done:"완료"}[key]}
+                  </button>
+                ))}
+                {!readonly && <button type="button" className="today-primary" aria-expanded={addOpen} onClick={() => setAddOpen(!addOpen)}>할 일 추가</button>}
+              </div>
+            </div>
+            {addOpen && !readonly && <TaskForm {...{ team, me, leader, busy, mutate }} onDone={() => setAddOpen(false)} />}
+            {visible.length ? <div className="today-scroll"><table className="today-task-table">
+              <thead><tr><th scope="col">할 일</th><th scope="col">담당자</th><th scope="col">마감</th></tr></thead>
+              <tbody>{visible.map((task) => {
+                const member = [...team.members, ...(team.formerMembers ?? [])].find((item) => item.id === task.assigneeId);
+                const canEdit = !readonly && (leader || task.assigneeId === me?.id);
+                const status = task.status === "done" ? "완료" : task.review?.status === "pending" ? "검토 대기"
+                  : task.review?.status === "changes" ? "수정 요청" : task.status === "doing" ? "진행 중" : "시작 전";
+                return <React.Fragment key={task.id}>
+                  <tr><td><button type="button" className="today-task-toggle" aria-expanded={expanded === task.id}
+                    onClick={() => setExpanded(expanded === task.id ? "" : task.id)}>
+                    <span className={`today-status ${task.status}`} role="img" aria-label={status} title={status}>{task.status === "done" ? "✓" : ""}</span>
+                    <span>{task.title}</span>
+                    {task.status !== "done" && task.assigneeId === me?.id && Date.parse(task.assignedAt) > end - 7 * 86400000 &&
+                      <small className="today-new">최근 배정</small>}
+                  </button></td><td><span className="today-person">{avatar(member?.name)}{member?.name || "미배정"}</span></td>
+                    <td>{taskDate(task)}</td></tr>
+                  {expanded === task.id && <tr><td colSpan={3}><TaskRow {...{ task, team, busy, mutate }} readonly={!canEdit} /></td></tr>}
+                </React.Fragment>;
+              })}</tbody>
+            </table></div> : <div className="today-empty">
+              {!tasks.length && <img src={logoUrl} alt="" />}
+              <strong>{tasks.length ? "이 조건에 해당하는 할 일이 없어요" : "아직 할 일이 없어요"}</strong>
+            </div>}
+          </section>
+          {reviews.length > 0 && <section className="today-task-section"><h2>검토 요청 {reviews.length}</h2>
+            {reviews.map((task) => <ReviewRequest key={task.id} {...{ task, team, busy, mutate }} />)}
+          </section>}
+          <details className="disclosure today-task-section">
+            <summary>팀 일정과 역할</summary>
+            {!readonly && !team.assigned && <div className="stack-form">
+              <h2>하고 싶은 역할</h2>
+              <div className="preferences">
+                {["자료조사", "아이디어", "PPT", "발표", "상관없음"].map((value) => (
+                  <label key={value} className={`preference ${preferences.includes(value) ? "chosen" : ""}`}>
+                    <input type="checkbox" checked={preferences.includes(value)}
+                      disabled={!preferences.includes(value) && preferences.length >= 2}
+                      onChange={() => setPreferences(preferences.includes(value) ? preferences.filter((item) => item !== value) : [...preferences, value])} />
+                    {value}
+                  </label>
+                ))}
+              </div>
+              <div className="today-actions">
+                <button type="button" disabled={busy || !preferences.length} onClick={() => mutate("preferences", { preferences }, "선호를 저장했어요.")}>선호 저장</button>
+                {leader && <button type="button" disabled={busy || !me?.preferences.length} onClick={() => mutate("assign", {}, "역할을 배정했어요.")}>역할 추천</button>}
+              </div>
+            </div>}
+            <TeamCalendar team={team} />
+            {leader && <><ScheduleForm {...{ team, busy, mutate }} />
+              {team.tasks.map((task) => <TaskEdit key={task.id} {...{ task, team, busy, mutate }} />)}
+            </>}
+          </details>
+        </div>
+        <aside className="today-aside">
+          <section><h2>다음 마감</h2>{due.length ? <ul>{due.map((task) => <li key={task.id}>{task.title}{taskDate(task)}</li>)}</ul>
+            : <p>예정된 마감이 없어요.</p>}</section>
+          <section><h2>최근 기록</h2>{latest ? <div className="today-record">
+            {avatar(latest.authorName)}<div><button type="button" onClick={() => changeTab("activity")}>{latest.title}</button>
+              <small>{latest.authorName} · {recordTime.format(new Date(latest.createdAt))}</small></div>
+          </div> : <p>아직 공유된 기록이 없어요.</p>}</section>
+          {newestFeedback && <section><h2>교수님 피드백</h2><p>{newestFeedback.content.slice(0, 90)}{newestFeedback.content.length > 90 ? "…" : ""}</p>
+            <button type="button" onClick={() => changeTab("feedback")}>피드백 보기</button>
+          </section>}
+        </aside>
+      </div>
+    </div>
   );
 }
 
@@ -428,7 +530,7 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
           </span>
         )}
       </h1>
-      {IS_HOSTED && <TeamNext {...{ team, myTasks, leader, readonly, me, busy, mutate, changeTab }} />}
+
       {!team.assigned && !readonly ? (
         <>
           {IS_HOSTED && (
