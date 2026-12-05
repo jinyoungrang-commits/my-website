@@ -250,7 +250,9 @@ function Modal({ kind, close }) {
               <>
                 <p>
                   팀방의 이름, 역할, 할 일, 일정, 활동 기록과 상호 평가는 서버에 저장됩니다.
-                  회원가입 시 이름, 이메일과 비밀번호 해시를 저장하고, 로그인 상태는 쿠키로 유지합니다.
+                  {IS_HOSTED
+                    ? "회원가입 시 이름, 아이디와 비밀번호 해시를 저장합니다. 로그인 상태는 브라우저에 저장됩니다. 복구용 이메일을 등록하면 계정 복구에 사용합니다."
+                    : "회원가입 시 이름, 이메일과 비밀번호 해시를 저장하고, 로그인 상태는 쿠키로 유지합니다."}
                   참여한 팀방은 계정에 연결되어 다른 기기에서도 열 수 있습니다.
                 </p>
                 <h3>누가 볼 수 있나요?</h3>
@@ -272,6 +274,7 @@ function Modal({ kind, close }) {
           <div className="success-state">
             <span className="success-mark">✓</span>
             <h3>문의가 접수되었어요.</h3>
+            <p>답변이 필요한 경우 문의에 입력한 이메일로 연락드려요.</p>
             <button className="button lime" onClick={close}>
               확인
             </button>

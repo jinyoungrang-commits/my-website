@@ -30,6 +30,7 @@ export function Lab() {
   const [params] = useSearchParams();
   const mine = IS_HOSTED && params.get("view") === "mine";
   const [roomsLoading, setRoomsLoading] = useState(IS_HOSTED);
+  const [roomsAttempt, setRoomsAttempt] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const navigate = useNavigate();
@@ -63,12 +64,14 @@ export function Lab() {
   useEffect(() => {
     if (IS_BROWSER_DEMO) return;
     let cancelled = false;
+    setRoomsLoading(true);
+    setRoomsError("");
     request("/api/teams")
       .then((result) => { if (!cancelled) setRooms(result.rooms); })
       .catch((error) => { if (!cancelled) setRoomsError(error.message); })
       .finally(() => { if (!cancelled) setRoomsLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [roomsAttempt]);
   function pickImage(e) {
     const file = e.target.files?.[0];
     if (image) URL.revokeObjectURL(image.url);
@@ -107,25 +110,21 @@ export function Lab() {
             초대 코드로 참여 <Users size={19} />
           </Link>
         </div>
-        <ErrorText>{roomsError}</ErrorText>
+        {mine && roomsLoading && <p role="status">참여한 팀방을 불러오는 중이에요…</p>}
+        {roomsError && (
+          <div className="notice">
+            <ErrorText>팀방 목록을 불러오지 못했어요.</ErrorText>
+            <button className="button small outline" onClick={() => setRoomsAttempt((attempt) => attempt + 1)}>
+              다시 불러오기
+            </button>
+          </div>
+        )}
         {mine && !roomsLoading && !roomsError && !rooms.length && (
           <p className="notice">아직 참여한 팀방이 없어요. 새 팀을 만들거나 초대 코드로 참여해 보세요.</p>
         )}
-        {IS_HOSTED && (
-          <details className="notice">
-            <summary>팀장 권한 복구</summary>
-            <form className="stack-form" onSubmit={recover}>
-              <Field label="팀장 복구 코드">
-                <input name="code" required maxLength={50} autoComplete="off" />
-              </Field>
-              <ErrorText>{recoveryError}</ErrorText>
-              <button className="button small outline" disabled={recovering}>팀방 복구하기</button>
-            </form>
-          </details>
-        )}
         {rooms.length > 0 && (
           <section className="recent-rooms">
-            <h3>참여한 팀방 다시 열기</h3>
+            <h2>참여한 팀방</h2>
             {rooms.map((room) => (
               <Link
                 className="recent-room"
@@ -147,56 +146,70 @@ export function Lab() {
             ))}
           </section>
         )}
-        <aside className="notice">
-          <strong>나침반으로 계획부터 잡고 싶나요?</strong>
-          <p>
-            과제 내용을 넣으면 문헌·사례조사, 기획/분석, 발표자료의 권장 순서를
-            먼저 볼 수 있어요.
+        {IS_HOSTED && (
+          <details className="notice">
+            <summary>팀장 권한 복구</summary>
+            <form className="stack-form" onSubmit={recover}>
+              <Field label="팀장 복구 코드">
+                <input name="code" required maxLength={50} autoComplete="off" />
+              </Field>
+              <ErrorText>{recoveryError}</ErrorText>
+              <button className="button small outline" disabled={recovering}>팀방 복구하기</button>
+            </form>
+          </details>
+        )}
+        {mine ? <Link className="underlined" to="/lab">실험실에서 예시 과제 보기</Link> : <>
+          <aside className="notice">
+            <strong>나침반으로 계획부터 잡고 싶나요?</strong>
+            <p>
+              과제 내용을 넣으면 문헌·사례조사, 기획/분석, 발표자료의 권장 순서를
+              먼저 볼 수 있어요.
+            </p>
+          </aside>
+          <h2 className="subheading">과제 내용으로 권장 일정 미리보기</h2>
+          <div className="upload-box">
+            <ImagePlus size={32} />
+            <strong>과제 공지 이미지 선택</strong>
+            <p>LMS 공지 캡처 · PNG, JPG · 4MB 이하</p>
+            <input
+              aria-label="과제 공지 이미지"
+              type="file"
+              accept="image/png,image/jpeg"
+              onChange={pickImage}
+            />
+            {image && (
+              <img className="upload-preview" src={image.url} alt={image.name} />
+            )}
+          </div>
+          <ErrorText>{imageError}</ErrorText>
+          <Field label="또는 과제 설명 붙여넣기">
+            <textarea
+              placeholder="교수님의 과제 설명을 그대로 붙여넣으세요."
+              maxLength={10000}
+            />
+          </Field>
+          <p className="helper">
+            실제 이미지·텍스트 분석은 AI 연결 준비 중이에요. 지금 선택한 자료는
+            분석 서버로 전송되지 않습니다.
           </p>
-        </aside>
-        <h2 className="subheading">과제 내용으로 권장 일정 미리보기</h2>
-        <div className="upload-box">
-          <ImagePlus size={32} />
-          <strong>과제 공지 이미지 선택</strong>
-          <p>LMS 공지 캡처 · PNG, JPG · 4MB 이하</p>
-          <input
-            aria-label="과제 공지 이미지"
-            type="file"
-            accept="image/png,image/jpeg"
-            onChange={pickImage}
-          />
-          {image && (
-            <img className="upload-preview" src={image.url} alt={image.name} />
-          )}
-        </div>
-        <ErrorText>{imageError}</ErrorText>
-        <Field label="또는 과제 설명 붙여넣기">
-          <textarea
-            placeholder="교수님의 과제 설명을 그대로 붙여넣으세요."
-            maxLength={10000}
-          />
-        </Field>
-        <p className="helper">
-          실제 이미지·텍스트 분석은 AI 연결 준비 중이에요. 지금 선택한 자료는
-          분석 서버로 전송되지 않습니다.
-        </p>
-        <button className="button lime" disabled>
-          내 과제 분석 · 준비 중
-        </button>
-        <aside className="example-box">
-          <small>지금 바로 체험하기</small>
-          <p>
-            4인 1조로 브랜드를 선정하고,
-            <br />
-            시장·타깃 분석과 마케팅 전략을 발표하는 과제예요.
-          </p>
-          <Link to="/lab/plan" className="button lime">
-            예시 과제로 체험하기 <Arrow />
+          <button className="button lime" disabled>
+            내 과제 분석 · 준비 중
+          </button>
+          <aside className="example-box">
+            <small>지금 바로 체험하기</small>
+            <p>
+              4인 1조로 브랜드를 선정하고,
+              <br />
+              시장·타깃 분석과 마케팅 전략을 발표하는 과제예요.
+            </p>
+            <Link to="/lab/plan" className="button lime">
+              예시 과제로 체험하기 <Arrow />
+            </Link>
+          </aside>
+          <Link className="join-bottom" to="/lab/join">
+            이미 초대받았나요? 코드로 참여 <Users size={18} />
           </Link>
-        </aside>
-        <Link className="join-bottom" to="/lab/join">
-          이미 초대받았나요? 코드로 참여 <Users size={18} />
-        </Link>
+        </>}
       </main>
       <Footer />
     </>
