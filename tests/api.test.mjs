@@ -6,8 +6,40 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createApi } from "../shared/team-api.mjs";
+import { teamNews, unreadTopics } from "../shared/team-news.mjs";
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "dagachi-api-"));
 const port = Number(process.env.DAGACHI_TEST_PORT || 3109);
+test("팀방 소식은 역할과 마지막으로 확인한 항목을 기준으로 표시한다", async () => {
+  const first = "2026-12-06T00:00:00.000Z";
+  const next = "2026-12-06T01:00:00.000Z";
+  const member = { kind: "member", member_id: "me" };
+  const team = {
+    id: "abc", evaluations: [],
+    activities: [{ authorId: "other", createdAt: first }, { authorId: "me", createdAt: next }],
+    feedback: [{ createdAt: next }],
+    tasks: [{ assigneeId: "other", review: { status: "pending", requestedAt: first } }],
+    professorRequests: { approved: { status: "approved" }, awaiting: { status: "pending", createdAt: next } },
+  };
+  const markCalls = [];
+  const api = createApi(null, {
+    accountTeams: true,
+    store: {
+      read: async () => team,
+      membership: async (account) => account === "student" ? member : { kind: "professor", member_id: null },
+      newsSeen: async () => ({ activity: first }),
+      markNewsRead: async (...args) => { markCalls.push(args); },
+    },
+  });
+  const snapshot = await api({ method: "GET" }, "/api/teams/abc", {}, "student");
+  assert.equal(snapshot.news.activity, first);
+  assert.deepEqual(unreadTopics(snapshot.news, snapshot.newsSeen), ["feedback"]);
+  assert.deepEqual(unreadTopics(teamNews(team, { kind: "leader", member_id: "me" }), snapshot.newsSeen), ["feedback", "today", "invite"]);
+  const mark = (account, topic, through) => api({ method: "POST" }, "/api/teams/abc/readnews", { topic, through }, account);
+  await assert.rejects(mark("student", "activity", next), { status: 400 });
+  await assert.rejects(mark("awaiting", "activity", first), { status: 403 });
+  await mark("student", "feedback", next);
+  assert.deepEqual(markCalls, [["student", "abc", "feedback", next]]);
+});
 test("마무리 확정, 평가 마감 및 익명 공개에 역할과 시간을 적용한다", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-06T00:00:00Z") });
   const members = ["leader", "member", "other"].map((id) => ({ id, name: id }));

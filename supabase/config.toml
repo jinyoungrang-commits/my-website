@@ -3,3 +3,7 @@ project_id = "dagachi-campus"
 [functions.dagachi-api]
 verify_jwt = false
 entrypoint = "./functions/dagachi-api/index.js"
+
+[functions.dagachi-retention]
+verify_jwt = false
+entrypoint = "./functions/dagachi-retention/index.js"

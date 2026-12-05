@@ -18,6 +18,7 @@ import {
 import { Header, Footer, Arrow, Field, Empty, ErrorText, useUI } from "../main";
 import { request, tokenFor, daysUntil, localDate, downloadAttachment } from "../api";
 import { IS_BROWSER_DEMO, IS_HOSTED, inviteUrl, logoUrl } from "../config";
+import { unreadTopics } from "../../shared/team-news.mjs";
 
 const tabs = [
   ["today", "오늘 우리 팀"],
@@ -74,7 +75,7 @@ export function Team() {
         data,
         token,
       );
-      setTeam(result);
+      setTeam((current) => ({ ...result, newsSeen: current?.newsSeen }));
       setError("");
       if (message) notify(message);
       return result;
@@ -86,6 +87,33 @@ export function Team() {
       setBusy(false);
     }
   }
+  const through = team?.id === teamId ? team.news?.[tab] : undefined;
+  const seen = team?.newsSeen?.[tab];
+  useEffect(() => {
+    if (!IS_HOSTED || !through || (seen && seen >= through)) return;
+    let active = true;
+    let pending = false;
+    function markVisible() {
+      if (document.hidden || pending) return;
+      pending = true;
+      request(`/api/teams/${teamId}/readnews`, { topic: tab, through })
+        .then(() => {
+          if (!active) return;
+          setTeam((current) => current?.id === teamId ? {
+            ...current,
+            newsSeen: { ...current.newsSeen, [tab]: through },
+          } : current);
+        })
+        .catch(() => {})
+        .finally(() => { pending = false; });
+    }
+    markVisible();
+    document.addEventListener("visibilitychange", markVisible);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", markVisible);
+    };
+  }, [teamId, tab, through, seen]);
   const me = team?.members.find((m) => m.id === team.viewer.memberId);
   const readonly = team?.viewer.kind === "professor";
   const leader = team?.viewer.kind === "leader";
@@ -93,6 +121,7 @@ export function Team() {
   const primaryTabs = IS_HOSTED ? visibleTabs.slice(0, 3) : visibleTabs;
   const moreTabs = IS_HOSTED ? visibleTabs.slice(3).filter(([key]) => key !== "invite" || leader) : [];
   const selectedMore = moreTabs.find(([key]) => key === tab)?.[1];
+  const unread = unreadTopics(team?.news, team?.newsSeen);
   const pendingRequests = leader ? team?.professorRequests?.filter(({ status }) => status === "pending").length ?? 0 : 0;
   const pendingReviews = leader ? team?.tasks.filter(({ review }) => review?.status === "pending").length ?? 0 : 0;
   const feedbackCount = team?.feedback?.length ?? 0;
@@ -133,12 +162,14 @@ export function Team() {
                 aria-current={tab === value ? "page" : undefined}
                 onClick={() => setParams({ tab: value })}
               >
-                {label}{value === "today" && pendingReviews > 0 && <small className="tab-count" aria-label={`검토 대기 ${pendingReviews}건`}>{pendingReviews}</small>}
+                {label}{unread.includes(value) && <small className="tab-count">새 소식</small>}
+                {value === "today" && pendingReviews > 0 && <small className="tab-count" aria-label={`검토 대기 ${pendingReviews}건`}>{pendingReviews}</small>}
               </button>
             ))}
           {moreTabs.length > 0 && (
             <details className="team-more" key={tab}>
-              <summary>{selectedMore || "더 보기"}{pendingRequests + feedbackCount > 0 && <small className="tab-count"
+              <summary>{selectedMore || "더 보기"}{moreTabs.some(([key]) => unread.includes(key)) && <small className="tab-count">새 소식</small>}
+                {pendingRequests + feedbackCount > 0 && <small className="tab-count"
                 aria-label={`열람 요청 ${pendingRequests}건, 교수님 피드백 ${feedbackCount}건`}>{pendingRequests + feedbackCount}</small>}</summary>
               <div className="team-more-options">
                 {moreTabs.map(([value, label]) => (
@@ -148,6 +179,7 @@ export function Team() {
                       event.currentTarget.closest("details").open = false;
                       setParams({ tab: value });
                     }}>{label}
+                    {unread.includes(value) && <small className="tab-count">새 소식</small>}
                     {value === "invite" && pendingRequests > 0 && <small className="tab-count">{pendingRequests}</small>}
                     {value === "feedback" && feedbackCount > 0 && <small className="tab-count">{feedbackCount}</small>}
                   </button>

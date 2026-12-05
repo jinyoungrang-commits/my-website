@@ -1,3 +1,5 @@
+import { teamNews } from "./team-news.mjs";
+
 export const fail = (message, status = 400) => {
   const error = new Error(message);
   error.status = status;
@@ -95,6 +97,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     const leader = auth.kind === "leader";
     delete result.recoveryHash;
     if (store) {
+      result.news = teamNews(team, auth);
       const now = Date.now();
       result.evaluationOpen = Boolean(team.finalizedAt) &&
         !(now >= Date.parse(team.evaluationSchedule?.deadlineAt));
@@ -250,7 +253,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
           fail("교수님 열람 요청이 너무 많아요. 팀장에게 문의해 주세요.", 409);
         const verification = randomHex(4).toUpperCase();
         team.professorRequests[accountId] = {
-          name: text(input.name, "교수님 이름", 40), verification, status: "pending",
+          name: text(input.name, "교수님 이름", 40), verification, status: "pending", createdAt: new Date().toISOString(),
         };
         if (prior) await save(team);
         else await store.participate(team, { kind: "professor", member_id: null }, accountId, "join");
@@ -307,9 +310,23 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     const team = await read(match[1]);
     const auth = await session(req, match[1], accountId);
     const action = match[2];
-    if (req.method === "GET" && !action) return view(team, auth, accountId);
+    if (req.method === "GET" && !action) {
+      const result = view(team, auth, accountId);
+      if (store?.newsSeen) result.newsSeen = await store.newsSeen(accountId, team.id);
+      return result;
+    }
     if (req.method !== "POST" || !action)
       fail("지원하지 않는 요청이에요.", 405);
+    if (store && action === "readnews") {
+      if (auth.kind === "professor" && team.professorRequests?.[accountId]?.status !== "approved")
+        fail("팀장 승인이 필요해요.", 403);
+      const latest = teamNews(team, auth);
+      if (!Object.hasOwn(latest, input.topic) || typeof input.through !== "string" ||
+          !Number.isFinite(Date.parse(input.through)) || new Date(input.through).toISOString() !== input.through ||
+          input.through > latest[input.topic]) fail("확인한 소식의 범위가 올바르지 않아요.");
+      await store.markNewsRead(accountId, team.id, input.topic, input.through);
+      return { ok: true };
+    }
     if (store && action === "evaluationschedule") {
       if (auth.kind !== "professor" || team.professorRequests?.[accountId]?.status !== "approved")
         fail("열람 권한을 받은 교수님만 평가 일정을 설정할 수 있어요.", 403);
@@ -451,6 +468,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       if (!["approved", "changes"].includes(input.status)) fail("검토 결과를 선택해 주세요.");
       task.review = {
         ...task.review, status: input.status,
+        reviewedAt: new Date().toISOString(),
         note: text(input.note || "", "검토 의견", 2000, input.status === "approved"),
       };
       task.status = input.status === "approved" ? "done" : "doing";

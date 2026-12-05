@@ -65,7 +65,7 @@ export function Lab() {
           {room.kind === "professor" ? "교수님" : room.kind === "leader" ? "팀장" : "팀원"}
           {days !== null && !room.finalizedAt && ` · ${days === 0 ? "오늘 마감" : days > 0 ? `D-${days}` : `D+${-days}`}`}
           {mine && !room.finalizedAt && room.kind !== "professor" && ` · 남은 내 할 일 ${room.remainingTasks ?? 0}개`}
-          {room.recentFeedback && " · 최근 교수님 피드백"}
+          {room.unread?.length > 0 && <strong className="tab-count">새 소식</strong>}
         </small></span><Arrow />
       </Link>;
     });
@@ -104,7 +104,8 @@ export function Lab() {
             <h2>참여한 팀방</h2>
             {roomLinks(rooms.filter((room) => !room.finalizedAt))}
             {rooms.some((room) => room.finalizedAt) && <details className="disclosure">
-              <summary>마무리한 팀방</summary>
+              <summary>마무리한 팀방{rooms.some((room) => room.finalizedAt && room.unread?.length > 0) &&
+                <small className="tab-count">새 소식</small>}</summary>
               {roomLinks(rooms.filter((room) => room.finalizedAt))}
             </details>}
           </section>

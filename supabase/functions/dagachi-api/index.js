@@ -1,4 +1,5 @@
 import { createApi, fail } from "../../../shared/team-api.mjs";
+import { teamNews, unreadTopics } from "../../../shared/team-news.mjs";
 import nodemailer from "npm:nodemailer@10.6.3";
 
 const root = Deno.env.get("SUPABASE_URL");
@@ -228,19 +229,38 @@ function storage() {
         account_id: `eq.${accountId}`, team_id: `eq.${teamId}`, select: "member_id,kind,revoked_at",
       }))[0];
     },
-    async rooms(accountId) {
-      const rows = await rest("dagachi_memberships", {
-        account_id: `eq.${accountId}`, revoked_at: "is.null",
-        select: "kind,member_id,dagachi_teams!inner(id,name:data->>name,created:data->>createdAt,deadline:data->>deadline,finalizedAt:data->>finalizedAt,tasks:data->tasks,feedback:data->feedback,professorRequests:data->professorRequests)",
+    async newsSeen(accountId, teamId) {
+      const rows = await rest("dagachi_news_reads", {
+        account_id: `eq.${accountId}`, team_id: `eq.${teamId}`, select: "topic,read_through",
       });
+      return Object.fromEntries(rows.map(({ topic, read_through }) => [topic, new Date(read_through).toISOString()]));
+    },
+    async markNewsRead(accountId, teamId, topic, through) {
+      await rest("rpc/dagachi_mark_news_read", {}, "POST", {
+        p_account: accountId, p_team: teamId, p_topic: topic, p_through: through,
+      });
+    },
+    async rooms(accountId) {
+      const [rows, readRows] = await Promise.all([
+        rest("dagachi_memberships", {
+          account_id: `eq.${accountId}`, revoked_at: "is.null",
+          select: "kind,member_id,dagachi_teams!inner(id,name:data->>name,created:data->>createdAt,deadline:data->>deadline,finalizedAt:data->>finalizedAt,tasks:data->tasks,feedback:data->feedback,activities:data->activities,professorRequests:data->professorRequests)",
+        }),
+        rest("dagachi_news_reads", { account_id: `eq.${accountId}`, select: "team_id,topic,read_through" }),
+      ]);
+      const seen = new Map();
+      for (const { team_id, topic, read_through } of readRows) {
+        if (!seen.has(team_id)) seen.set(team_id, {});
+        seen.get(team_id)[topic] = new Date(read_through).toISOString();
+      }
       return rows.filter(({ kind, dagachi_teams: team }) =>
         kind !== "professor" || team.professorRequests?.[accountId]?.status === "approved")
         .map(({ kind, member_id, dagachi_teams: team }) => ({ ...team, kind, member_id }))
         .sort((a, b) => (b.created || "").localeCompare(a.created || ""))
-        .map(({ id, name, kind, deadline, finalizedAt, tasks, feedback, member_id }) => ({
+        .map(({ id, name, kind, deadline, finalizedAt, tasks, feedback, activities, professorRequests, member_id }) => ({
           id, name, kind, deadline, finalizedAt,
           remainingTasks: tasks?.filter((task) => member_id && task.assigneeId === member_id && task.status !== "done").length ?? 0,
-          recentFeedback: feedback?.some(({ createdAt }) => Date.parse(createdAt) > Date.now() - 7 * 86400000) ?? false,
+          unread: unreadTopics(teamNews({ tasks, feedback, activities, professorRequests }, { kind, member_id }), seen.get(id)),
         }));
     },
     async participate(team, auth, accountId, operation) {
@@ -369,6 +389,7 @@ Deno.serve(async (req) => {
     const upload = /^\/api\/teams\/([a-f0-9]+)\/activity$/.exec(path);
     if (upload && req.method === "POST" && req.headers.get("content-type")?.startsWith("multipart/form-data;")) {
       const team = await api({ method: "GET" }, `/api/teams/${upload[1]}`, {}, uid);
+      if (team.finalizedAt) fail("마무리를 확정한 팀방의 기록은 수정할 수 없어요.", 409);
       if (team.viewer.kind === "professor") fail("교수님은 열람만 할 수 있어요.", 403);
       const form = await readAttachmentForm(req);
       const file = form.get("file");
