@@ -61,6 +61,9 @@ export function Landing() {
                 문의하기
               </button>}
             </div>
+            {IS_HOSTED && (!account || account.guest) && <p className="muted">
+              게스트로 시작할 수 있어요. <Link to="/signup">가입하면</Link> 다른 기기에서도 참여한 팀방을 열 수 있어요.
+            </p>}
             <ErrorText>{startError}</ErrorText>
           </div>
           <div className="hero-bottom">
@@ -78,6 +81,23 @@ export function Landing() {
             </a>
           </div>
         </section>
+        {IS_HOSTED && <section className="landing-width card today-dashboard landing-team-preview">
+          <h2>팀방 미리보기</h2>
+          <p className="muted">예시 팀방 · 마케팅관리 3조</p>
+          <div className="action-row"><strong>오늘 우리 팀</strong><span>활동 기록</span><span>프로젝트 마무리</span></div>
+          <div className="today-scroll">
+            <table className="today-task-table">
+              <thead><tr><th scope="col">할 일</th><th scope="col">담당자</th><th scope="col">마감</th></tr></thead>
+              <tbody>
+                <tr><td>서비스 5곳 비교</td><td>지윤</td><td>12/08</td></tr>
+                <tr><td>발표 자료 만들기</td><td>수민</td><td>12/10</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>최근 활동 · 서비스 비교표를 올렸어요</p>
+          <h2>교수님도 참여할 수 있어요</h2>
+          <p>팀장이 열람을 승인하면 진행 기록과 기여도 평가를 확인하고, 피드백을 남기거나 평가 마감과 결과 공개 일시를 정할 수 있어요.</p>
+        </section>}
         <section className="why landing-width" id="why">
           <p className="eyebrow">WHY DAGACHI</p>
           <h2>

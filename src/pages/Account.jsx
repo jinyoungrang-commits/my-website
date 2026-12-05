@@ -9,11 +9,20 @@ export function HostedAccount({ signup = false }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [signupEmail, setSignupEmail] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const { state } = useLocation();
+  const { open } = useUI();
   const title = signup ? "회원가입" : "로그인";
 
   async function submit(event) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
+    if (signup && values.password !== values.confirmPassword) {
+      setError("두 비밀번호가 일치하지 않아요.");
+      return;
+    }
+    delete values.confirmPassword;
+    if (signup) values.consent = values.consent === "on";
     setBusy(true);
     setError("");
     try {
@@ -30,7 +39,7 @@ export function HostedAccount({ signup = false }) {
   if (account && !account.guest) {
     return signupEmail
       ? <Navigate to="/account/email" state={{ signupEmail }} replace />
-      : <Navigate to="/lab?view=mine" replace />;
+      : <Navigate to={state?.returnTo || "/lab?view=mine"} replace />;
   }
   return (
     <>
@@ -53,17 +62,31 @@ export function HostedAccount({ signup = false }) {
               minLength={signup ? 4 : undefined} />
           </Field>
           <Field label="비밀번호" hint={signup ? "8자 이상" : undefined}>
-            <input name="password" type="password" required minLength={signup ? 8 : undefined}
+            <input name="password" type={showPassword ? "text" : "password"} required minLength={signup ? 8 : undefined}
               maxLength={signup ? 72 : 128} autoComplete={signup ? "new-password" : "current-password"} />
           </Field>
+          <button type="button" className="underlined" aria-pressed={showPassword}
+            onClick={() => setShowPassword(!showPassword)}>{showPassword ? "비밀번호 숨기기" : "비밀번호 보기"}</button>
+          {signup && <Field label="비밀번호 확인">
+            <input name="confirmPassword" type={showPassword ? "text" : "password"} required
+              minLength={8} maxLength={72} autoComplete="new-password" />
+          </Field>}
           {signup && <Field label="이메일" hint="평소 쓰는 주소를 입력해 주세요. 아이디 찾기와 비밀번호 재설정에 사용해요.">
             <input name="email" type="email" required maxLength={254} autoComplete="email" />
           </Field>}
+          {signup && <>
+            <details className="disclosure">
+              <summary>이용 조건</summary>
+              <p>팀플에 필요한 자료만 올리고, 공유할 권한이 있는 자료를 사용해 주세요. 팀원의 동의 없이 다른 사람의 개인정보나 평가 내용을 외부에 공유하지 마세요.</p>
+            </details>
+            <label className="checkbox-line"><input name="consent" type="checkbox" required /> 이용 조건과 계정 정보의 수집·이용에 동의합니다.</label>
+            <button type="button" className="underlined" onClick={() => open("privacy")}>개인정보 안내</button>
+          </>}
           <ErrorText>{error}</ErrorText>
           <button className="button lime" disabled={busy || account === undefined}>
             {busy ? "처리 중…" : signup ? "이메일 인증으로 계속" : title}
           </button>
-          <Link className="underlined" to={signup ? "/login" : "/signup"}>
+          <Link className="underlined" to={signup ? "/login" : "/signup"} state={state}>
             {signup ? "이미 계정이 있어요 · 로그인" : "회원가입"}
           </Link>
           {!signup && <div className="action-row">

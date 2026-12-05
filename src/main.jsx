@@ -170,7 +170,7 @@ function Modal({ kind, close }) {
       if (e.key === "Escape") close();
       if (e.key === "Tab") {
         const nodes = [
-          ...dialog.querySelectorAll("button, input, textarea, a[href]"),
+          ...dialog.querySelectorAll("button, input, select, textarea, a[href]"),
         ].filter(
           (el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length,
         );
@@ -270,6 +270,8 @@ function Modal({ kind, close }) {
                 ? "문의에 입력한 이름, 이메일, 내용은 FormSubmit을 통해 운영자 이메일로 전송됩니다."
                 : "문의에 입력한 이름, 이메일, 내용은 답변을 위해 서버에 저장됩니다."}
             </p>
+            {IS_HOSTED && <><h3>계정 탈퇴와 데이터 삭제 요청</h3>
+              <p>내 계정의 계정 관리에서 삭제 요청을 보낼 수 있어요. 요청을 받으면 운영자가 본인 여부와 공동 팀 기록의 처리 범위를 확인해요.</p></>}
           </div>
         ) : done ? (
           <div className="success-state">
@@ -288,6 +290,16 @@ function Modal({ kind, close }) {
             className="stack-form"
           >
             <p className="muted">궁금한 점이나 개선 의견을 남겨 주세요.</p>
+            {!IS_BROWSER_DEMO && <Field label="문의 유형">
+              <select name="category" required defaultValue={kind === "deletion" ? "deletion" : ""}>
+                <option value="" disabled>문의 유형 선택</option>
+                <option value="bug">버그 신고</option>
+                <option value="suggestion">개선 제안</option>
+                <option value="classroom">수업 도입 문의</option>
+                <option value="deletion">회원 탈퇴·데이터 삭제</option>
+                <option value="other">기타</option>
+              </select>
+            </Field>}
             {IS_BROWSER_DEMO && (
               <>
                 <input type="hidden" name="_subject" value="[다가치] 새 문의" />
@@ -378,7 +390,7 @@ function GuestEntry() {
   );
 }
 function AccountHome({ manage = false }) {
-  const { account, setAccount } = useUI();
+  const { account, setAccount, open } = useUI();
   const [loggingOut, setLoggingOut] = useState(false);
   const [error, setError] = useState("");
   async function logout() {
@@ -403,6 +415,7 @@ function AccountHome({ manage = false }) {
             <p className="account-display-name"><strong>{account.name}</strong> 님</p>
             {manage ? <div className="action-row">
               <Link className="button outline" to="/account/email">복구용 이메일</Link>
+              <button className="button outline" onClick={() => open("deletion")}>회원 탈퇴·데이터 삭제 요청</button>
               <button className="button outline" disabled={loggingOut} onClick={logout}>
                 {loggingOut ? "로그아웃 중…" : "로그아웃"}
               </button>

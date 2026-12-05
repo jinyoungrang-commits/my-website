@@ -54,6 +54,7 @@ async function registerAccount(user, input) {
   if (!/^[a-z][a-z0-9_-]{3,23}$/.test(username))
     fail("아이디는 영문자로 시작하고 영문, 숫자, 밑줄, 하이픈으로 4~24자를 입력해 주세요.");
   if (!name || name.length > 40) fail("이름을 1~40자로 입력해 주세요.");
+  if (input.consent !== true) fail("이용 조건과 개인정보 수집·이용에 동의해 주세요.");
   checkPassword(password);
   const result = await adminUser(user.id, {
       email: `${username}@accounts.dagachi.example`,
@@ -201,6 +202,15 @@ function storage() {
     return row;
   }
   return {
+    async removeAttachment(path) {
+      try {
+        const result = await storedObject(attachmentBucket, {
+          method: "DELETE", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prefixes: [path] }),
+        });
+        if (!result.ok) console.error("Dagachi deleted activity attachment cleanup failed", result.status);
+      } catch (error) { console.error("Dagachi deleted activity attachment cleanup failed", error.message); }
+    },
     async read(id) {
       const row = capture((await rest("dagachi_teams", { id: `eq.${id}`, select: "data,revision" }))[0]);
       if (!row) fail("팀방을 찾을 수 없어요.", 404);
@@ -221,13 +231,17 @@ function storage() {
     async rooms(accountId) {
       const rows = await rest("dagachi_memberships", {
         account_id: `eq.${accountId}`, revoked_at: "is.null",
-        select: "kind,dagachi_teams!inner(id,name:data->>name,created:data->>createdAt,professorRequests:data->professorRequests)",
+        select: "kind,member_id,dagachi_teams!inner(id,name:data->>name,created:data->>createdAt,deadline:data->>deadline,finalizedAt:data->>finalizedAt,tasks:data->tasks,feedback:data->feedback,professorRequests:data->professorRequests)",
       });
       return rows.filter(({ kind, dagachi_teams: team }) =>
         kind !== "professor" || team.professorRequests?.[accountId]?.status === "approved")
-        .map(({ kind, dagachi_teams: team }) => ({ ...team, kind }))
+        .map(({ kind, member_id, dagachi_teams: team }) => ({ ...team, kind, member_id }))
         .sort((a, b) => (b.created || "").localeCompare(a.created || ""))
-        .map(({ id, name, kind }) => ({ id, name, kind }));
+        .map(({ id, name, kind, deadline, finalizedAt, tasks, feedback, member_id }) => ({
+          id, name, kind, deadline, finalizedAt,
+          remainingTasks: tasks?.filter((task) => member_id && task.assigneeId === member_id && task.status !== "done").length ?? 0,
+          recentFeedback: feedback?.some(({ createdAt }) => Date.parse(createdAt) > Date.now() - 7 * 86400000) ?? false,
+        }));
     },
     async participate(team, auth, accountId, operation) {
       const saved = await rest("rpc/dagachi_participate", {}, "POST", {
@@ -371,7 +385,7 @@ Deno.serve(async (req) => {
       try {
         const result = await api(req, path, {
           title: form.get("title"), content: form.get("content"), taskId: form.get("taskId"),
-          linkedTaskId: form.get("linkedTaskId"),
+          linkedTaskId: form.get("linkedTaskId"), link: form.get("link"),
         }, uid, attachment);
         return new Response(JSON.stringify(result), { headers });
       } catch (error) {

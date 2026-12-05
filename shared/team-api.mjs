@@ -119,7 +119,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       if (ownAssessment) result.selfAssessment = ownAssessment;
       result.evaluations = result.evaluations
         .filter((evaluation) => evaluation.authorId === auth.member_id)
-        .map(({ authorId, authorName, ...evaluation }) => evaluation);
+        .map(({ authorId, authorName, privateComment, ...evaluation }) => evaluation);
       if (result.evaluationReleased) {
         result.receivedEvaluations = team.evaluations
           .filter(({ targetId, createdAt }) => targetId === auth.member_id && createdAt >= team.finalizedAt)
@@ -277,7 +277,11 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     }
     if (pathname === "/api/submissions" && req.method === "POST") {
       if (input.kind !== "contact") fail("지원하지 않는 접수 유형이에요.", 400);
+      const category = input.category || "other";
+      if (!["bug", "suggestion", "classroom", "deletion", "other"].includes(category))
+        fail("문의 유형을 확인해 주세요.");
       const data = {
+        category,
         name: text(input.name, "이름", 40),
         email: text(input.email, "이메일", 200),
         message: text(input.message, "내용", 4000),
@@ -328,12 +332,18 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       if (auth.kind !== "professor" || professor?.status !== "approved")
         fail("팀장이 승인한 교수님만 피드백을 남길 수 있어요.", 403);
       const content = text(input.content, "피드백 내용", 2000);
+      const member = input.memberId && team.members.find(({ id }) => id === input.memberId);
+      const activity = input.activityId && team.activities.find(({ id }) => id === input.activityId);
+      if ((input.memberId && !member) || (input.activityId && !activity) || (member && activity))
+        fail("피드백 대상을 확인해 주세요.");
       team.feedback ||= [];
       if (team.feedback.length >= 100) fail("팀방에 피드백을 더 저장할 수 없어요.", 409);
       team.feedback.push({
         id: id(),
         authorName: professor.name,
         content,
+        ...(member ? { targetName: member.name } : {}),
+        ...(activity ? { activityTitle: activity.title } : {}),
         createdAt: new Date().toISOString(),
       });
       await save(team);
@@ -392,9 +402,13 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       me.role = input.preferences.join(" · ");
     } else if (action === "assign") {
       if (auth.kind !== "leader") fail("팀장만 역할을 추천할 수 있어요.", 403);
-      if (!me.preferences.length) fail("먼저 선호하는 일을 선택해 주세요.");
+      if (!store && !me.preferences.length) fail("먼저 선호하는 일을 선택해 주세요.");
       const loads = Object.fromEntries(team.members.map((m) => [m.id, 0]));
+      if (store) for (const task of team.tasks) {
+        if ((task.status !== "todo" || task.review) && Object.hasOwn(loads, task.assigneeId)) loads[task.assigneeId]++;
+      }
       team.tasks.forEach((task) => {
+        if (store && (task.status !== "todo" || task.review)) return;
         if (task.status === "done" && team.formerMembers?.some((member) => member.id === task.assigneeId))
           return;
         const preferred = team.members.filter((m) =>
@@ -440,6 +454,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         note: text(input.note || "", "검토 의견", 2000, input.status === "approved"),
       };
       task.status = input.status === "approved" ? "done" : "doing";
+      if (task.status === "done") task.completedAt = new Date().toISOString();
     } else if (action === "task") {
       if (input.id) {
         const task = team.tasks.find((t) => t.id === input.id);
@@ -457,6 +472,9 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
             fail("결과물 검토를 먼저 마쳐 주세요.", 409);
           if (!["todo", "doing", "done"].includes(input.status))
             fail("올바른 상태를 선택해 주세요.");
+          if (store && input.status === "done" && task.status !== "done")
+            task.completedAt = new Date().toISOString();
+          if (store && input.status !== "done") delete task.completedAt;
           task.status = input.status;
         }
         if (input.title !== undefined)
@@ -496,6 +514,21 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
           status: "todo",
         });
       }
+    } else if (store && (action === "activityupdate" || action === "activityremove")) {
+      const activity = team.activities.find(({ id }) => id === input.id);
+      if (!activity) fail("활동 기록을 찾을 수 없어요.", 404);
+      if (activity.authorId !== me.id) fail("내 활동 기록만 변경할 수 있어요.", 403);
+      if (team.finish?.activityId === activity.id || team.tasks.some((task) => task.review?.activityId === activity.id))
+        fail("최종 결과물이나 검토에 연결된 기록은 변경할 수 없어요.", 409);
+      if (action === "activityremove") {
+        team.activities = team.activities.filter(({ id }) => id !== activity.id);
+        await save(team);
+        if (activity.attachment) await store.removeAttachment?.(activity.attachment.path);
+        return view(team, auth, accountId);
+      }
+      activity.title = text(input.title, "활동 제목", 150);
+      activity.content = text(input.content, "활동 내용", 10000);
+      activity.updatedAt = new Date().toISOString();
     } else if (action === "activity") {
       const linkedTask = store && input.linkedTaskId
         ? team.tasks.find((item) => item.id === input.linkedTaskId)
@@ -544,7 +577,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     } else if (action === "profile") {
       me.name = text(input.name, "이름", 40);
       me.role = text(input.role, "역할", 100);
-      me.deadline = date(input.deadline);
+      if (!store) me.deadline = date(input.deadline);
     } else if (action === "schedule") {
       if (!store && auth.kind !== "leader")
         fail("팀장만 팀 일정을 변경할 수 있어요.", 403);
@@ -582,6 +615,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         authorName: me.name,
         scores,
         comment: text(input.comment || "", "의견", 2000, true),
+        ...(store ? { privateComment: text(input.privateComment || "", "교수님에게만 전달할 의견", 2000, true) } : {}),
         createdAt: new Date().toISOString(),
       };
       team.evaluations = team.evaluations.filter(

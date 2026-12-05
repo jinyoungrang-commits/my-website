@@ -29,7 +29,7 @@ test("마무리 확정, 평가 마감 및 익명 공개에 역할과 시간을 �
   });
   const update = (action, input, account) => api({ method: "POST" }, `/api/teams/abc/${action}`, input, account);
   const read = (account) => api({ method: "GET" }, "/api/teams/abc", {}, account);
-  const evaluation = { targetId: "member", scores: [4, 5, 4], comment: "기한을 잘 맞췄어요." };
+  const evaluation = { targetId: "member", scores: [4, 5, 4], comment: "기한을 잘 맞췄어요.", privateComment: "교수님용 의견" };
   const self = { scores: [4, 4, 5], comment: "회의를 진행하고 자료를 정리했어요." };
   const schedule = { deadlineAt: "2026-12-06T10:00", releaseAt: "2026-12-06T11:00" };
   await assert.rejects(update("evaluation", evaluation, "leader"), { status: 409 });
@@ -54,6 +54,10 @@ test("마무리 확정, 평가 마감 및 익명 공개에 역할과 시간을 �
   await update("evaluation", evaluation, "leader");
   assert.equal((await read("member")).receivedEvaluations, undefined);
   assert.equal((await read("professor")).evaluations.at(-1).authorName, "leader");
+  assert.equal((await read("professor")).evaluations.at(-1).privateComment, evaluation.privateComment);
+  assert.equal((await read("leader")).evaluations.at(-1).privateComment, undefined);
+  assert.equal((await update("feedback", { memberId: "member", content: "발표를 잘 준비했어요." }, "professor")).feedback[0].targetName, "member");
+  await assert.rejects(update("feedback", { activityId: "missing", content: "피드백" }, "professor"), { status: 400 });
   t.mock.timers.setTime(Date.parse("2026-12-06T01:00:00Z"));
   await assert.rejects(update("evaluation", evaluation, "leader"), { status: 409 });
   await assert.rejects(update("selfassessment", self, "leader"), { status: 409 });
@@ -93,12 +97,18 @@ test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한
   const recorded = await update("activity", { linkedTaskId: task.id, title: "비교", content: "정리했어요." });
   assert.equal(recorded.activities[0].taskId, task.id);
   assert.equal(recorded.tasks[0].review, undefined);
+  const activityId = recorded.activities[0].id;
+  await assert.rejects(update("activityremove", { id: activityId }, "other"), { status: 403 });
+  const edited = await update("activityupdate", { id: activityId, title: "비교 자료", content: "내용 수정" });
+  assert.equal(edited.activities[0].title, "비교 자료");
+  assert.ok(edited.activities[0].updatedAt);
   await update("activity", { taskId: task.id, title: "제출", content: "검토 요청" }, "member", { name: "draft.pdf" });
   await assert.rejects(update("task", { id: task.id, remove: true }), { status: 409 });
   assert.equal((await update("taskreview", { id: task.id, status: "approved" }, "leader")).tasks[0].status, "done");
   const removed = await update("task", { id: task.id, remove: true });
   assert.equal(removed.tasks.length, 0);
   assert.equal(removed.activities[1].taskTitle, "조사");
+  assert.equal((await update("activityremove", { id: activityId })).activities.length, 1);
   await update("reflection", { reflection: "자료 조사를 맡았어요." });
   const reflected = await update("reflection", { reflection: "발표를 맡았어요." }, "other");
   assert.equal(reflected.reflections.member.text, "자료 조사를 맡았어요.");

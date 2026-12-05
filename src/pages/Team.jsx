@@ -93,6 +93,9 @@ export function Team() {
   const primaryTabs = IS_HOSTED ? visibleTabs.slice(0, 3) : visibleTabs;
   const moreTabs = IS_HOSTED ? visibleTabs.slice(3).filter(([key]) => key !== "invite" || leader) : [];
   const selectedMore = moreTabs.find(([key]) => key === tab)?.[1];
+  const pendingRequests = leader ? team?.professorRequests?.filter(({ status }) => status === "pending").length ?? 0 : 0;
+  const pendingReviews = leader ? team?.tasks.filter(({ review }) => review?.status === "pending").length ?? 0 : 0;
+  const feedbackCount = team?.feedback?.length ?? 0;
   const shared = {
     team,
     me,
@@ -130,12 +133,13 @@ export function Team() {
                 aria-current={tab === value ? "page" : undefined}
                 onClick={() => setParams({ tab: value })}
               >
-                {label}
+                {label}{value === "today" && pendingReviews > 0 && <small className="tab-count" aria-label={`검토 대기 ${pendingReviews}건`}>{pendingReviews}</small>}
               </button>
             ))}
           {moreTabs.length > 0 && (
             <details className="team-more" key={tab}>
-              <summary>{selectedMore || "더 보기"}</summary>
+              <summary>{selectedMore || "더 보기"}{pendingRequests + feedbackCount > 0 && <small className="tab-count"
+                aria-label={`열람 요청 ${pendingRequests}건, 교수님 피드백 ${feedbackCount}건`}>{pendingRequests + feedbackCount}</small>}</summary>
               <div className="team-more-options">
                 {moreTabs.map(([value, label]) => (
                   <button key={value} className={tab === value ? "active" : ""}
@@ -144,6 +148,8 @@ export function Team() {
                       event.currentTarget.closest("details").open = false;
                       setParams({ tab: value });
                     }}>{label}
+                    {value === "invite" && pendingRequests > 0 && <small className="tab-count">{pendingRequests}</small>}
+                    {value === "feedback" && feedbackCount > 0 && <small className="tab-count">{feedbackCount}</small>}
                   </button>
                 ))}
               </div>
@@ -202,15 +208,23 @@ function ProfessorFeedback({ team, readonly, busy, mutate }) {
   async function submit(event) {
     event.preventDefault();
     const form = event.currentTarget;
-    const content = new FormData(form).get("content");
-    if (await mutate("feedback", { content }, "피드백을 남겼어요.")) form.reset();
+    const { target, content } = Object.fromEntries(new FormData(form));
+    const [kind, id] = target.split(":");
+    if (await mutate("feedback", { content, ...(id ? { [kind]: id } : {}) }, "피드백을 남겼어요.")) form.reset();
   }
   return (
     <div className="team-narrow">
       <section className="card stack-form">
         <h1>교수님 피드백</h1>
         {readonly && <form className="stack-form" onSubmit={submit}>
-          <Field label="팀에게 남길 피드백" hint="팀방에 참여한 모두가 볼 수 있어요.">
+          <Field label="피드백 대상">
+            <select name="target">
+              <option value="">팀 전체</option>
+              <optgroup label="팀원">{team.members.map((member) => <option key={member.id} value={`memberId:${member.id}`}>{member.name}</option>)}</optgroup>
+              <optgroup label="활동 기록">{team.activities.map((item) => <option key={item.id} value={`activityId:${item.id}`}>{item.title}</option>)}</optgroup>
+            </select>
+          </Field>
+          <Field label="피드백 내용" hint="팀방에 참여한 모두가 볼 수 있어요.">
             <textarea name="content" maxLength={2000} required rows={4} />
           </Field>
           <button className="button lime" disabled={busy}>피드백 남기기</button>
@@ -220,6 +234,7 @@ function ProfessorFeedback({ team, readonly, busy, mutate }) {
           <article key={item.id} className="notice">
             <strong>{item.authorName} 교수님</strong>{" "}
             <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleDateString("ko-KR")}</time>
+            {(item.targetName || item.activityTitle) && <p>대상 · {item.targetName || item.activityTitle}</p>}
             <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{item.content}</p>
           </article>
         ))}
@@ -339,7 +354,16 @@ function ProjectFinish({ team, me, leader, readonly, mutate, busy, changeTab }) 
       </section>}
       <section className="card stack-form">
         <h2>팀원과 역할</h2>
-        <ul>{team.members.map((member) => <li key={member.id}>{member.name} · {member.role}</li>)}</ul>
+        <ul>{team.members.map((member) => {
+          const completed = team.tasks.filter((task) => task.assigneeId === member.id && task.status === "done");
+          return <li key={member.id}><strong>{member.name}</strong> · {member.role} · 완료 {completed.length}개
+            {completed.length > 0 && <ul>{completed.map((task) => <li key={task.id}>
+              {task.title}{task.review?.status === "approved" && <> · 승인됨
+                <ResultDownload team={team} activity={team.activities.find(({ id }) => id === task.review.activityId)} />
+              </>}
+            </li>)}</ul>}
+          </li>;
+        })}</ul>
         <h2>활동 기록</h2>
         {team.activities.length ? team.activities.map((item) => <article className="notice" key={item.id}>
           <strong>{item.title}</strong> · {item.authorName}
@@ -359,16 +383,29 @@ const activityDay = new Intl.DateTimeFormat("en-CA", {
 
 function ActivityHeatmap({ team, selectedDate, selectDate }) {
   const today = localDate();
-  const end = Date.parse(today + "T12:00:00Z");
-  const dates = Array.from({ length: 14 }, (_, index) => new Date(end - (13 - index) * 86400000).toISOString().slice(0, 10));
+  const firstDate = activityDay.format(new Date(team.createdAt));
+  const [page, setPage] = useState(0);
+  const end = Date.parse(today + "T12:00:00Z") - page * 14 * 86400000;
+  const dates = Array.from({ length: 14 }, (_, index) => new Date(end - (13 - index) * 86400000)
+    .toISOString().slice(0, 10)).filter((date) => date >= firstDate);
   const counts = new Map();
-  for (const activity of team.activities) {
-    const key = activity.authorId + ":" + activityDay.format(new Date(activity.createdAt));
+  function count(memberId, time) {
+    const key = memberId + ":" + activityDay.format(new Date(time));
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+  team.activities.forEach((activity) => count(activity.authorId, activity.createdAt));
+  team.tasks.forEach((task) => {
+    if (task.assigneeId && task.status === "done" && task.completedAt) count(task.assigneeId, task.completedAt);
+  });
   return <section className="today-dashboard activity-heatmap" aria-labelledby="activity-heat-heading">
-    <div className="today-section-head"><h2 id="activity-heat-heading">팀원 활동</h2><span>{shortTeamDate(dates[0])}–{shortTeamDate(today)}</span></div>
-    <div className="today-scroll"><table className="today-heat">
+    <div className="today-section-head"><h2 id="activity-heat-heading">팀원 활동</h2>
+      <div className="action-row compact">
+        <button type="button" className="button small outline" disabled={dates[0] <= firstDate} onClick={() => setPage(page + 1)}>이전 2주</button>
+        <span>{shortTeamDate(dates[0])}–{shortTeamDate(dates.at(-1))}</span>
+        <button type="button" className="button small outline" disabled={!page} onClick={() => setPage(page - 1)}>다음 2주</button>
+      </div>
+    </div>
+    <div className="today-scroll"><table className="today-heat" style={{ minWidth: 162 + dates.length * 39 }}>
       <thead><tr><th scope="col">팀원</th>{dates.map((date) => <th scope="col" key={date}>
         <button type="button" className="activity-day" aria-pressed={selectedDate === date}
           aria-label={`${shortTeamDate(date)} 활동 기록`} onClick={() => selectDate(date)}>{shortTeamDate(date)}</button>
@@ -402,7 +439,11 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
   const end = Date.parse(today + "T12:00:00Z");
   const tasks = [...team.tasks].sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || a.date.localeCompare(b.date));
   const visible = tasks.filter((task) => filter === "all" || (filter === "mine" ? task.assigneeId === me?.id : task.status === "done"));
-  const due = tasks.filter((task) => task.status !== "done").slice(0, 3);
+  const due = [
+    { id: "project", title: "최종 제출일", date: team.deadline },
+    ...(team.meeting ? [{ id: "meeting", title: "팀 회의", date: team.meeting }] : []),
+    ...tasks.filter((task) => task.status !== "done"),
+  ].filter((item) => item.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
   const deadline = daysUntil(team.deadline);
   const reviews = leader ? tasks.filter((task) => task.review?.status === "pending") : [];
   const avatar = (name) => <span className="today-avatar" aria-hidden="true">{name?.[0] || "·"}</span>;
@@ -427,6 +468,9 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
       </section>}
       <div className="today-grid">
         <aside className="today-aside">
+          {leader && team.members.length === 1 && <section><h2>팀원 초대</h2>
+            <CopyButton text={`${location.origin}${location.pathname}#/lab/join?code=${encodeURIComponent(team.memberCode)}`}>초대 링크 복사</CopyButton>
+          </section>}
           <section><h2>다음 마감</h2>{due.length ? <ul>{due.map((task) => <li key={task.id}>{task.title}{taskDate(task)}</li>)}</ul>
             : <p>예정된 마감이 없어요.</p>}</section>
         </aside>
@@ -471,8 +515,8 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
             {!reviews.length && <p className="muted">검토할 결과물이 없어요.</p>}
             {reviews.map((task) => <ReviewRequest key={task.id} {...{ task, team, busy, mutate }} />)}
           </section>}
-          <details className="disclosure today-task-section"><summary>팀 달력</summary><TeamCalendar team={team} /></details>
-          {!readonly && (leader || !team.assigned) && <details className="disclosure today-task-section">
+          <details className="disclosure today-task-section"><summary>팀 달력</summary><TeamCalendar {...{ team, me, leader, readonly, mutate, busy }} /></details>
+          {!readonly && <details className="disclosure today-task-section">
             <summary>역할과 일정 설정</summary>
             {!readonly && !team.assigned && <div className="stack-form">
               <h2>하고 싶은 역할</h2>
@@ -488,7 +532,9 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
               </div>
               <div className="today-actions">
                 <button type="button" disabled={busy || !preferences.length} onClick={() => mutate("preferences", { preferences }, "선호를 저장했어요.")}>선호 저장</button>
-                {leader && <button type="button" disabled={busy || !me?.preferences.length} onClick={() => mutate("assign", {}, "역할을 배정했어요.")}>역할 추천</button>}
+                {leader && <button type="button" disabled={busy} onClick={async () => {
+                  if (await mutate("assign", {}, "담당자를 배정했어요.")) setFilter("all");
+                }}>역할 추천</button>}
               </div>
             </div>}
             {leader && team.tasks.map((task) => <TaskEdit key={task.id} {...{ task, team, busy, mutate }} />)}
@@ -947,7 +993,7 @@ function taskFields(form) {
   return IS_HOSTED ? { ...values, requiresDeliverable: fields.has("requiresDeliverable") } : values;
 }
 
-function TaskForm({ team, me, leader, mutate, busy, onDone }) {
+function TaskForm({ team, me, leader, mutate, busy, onDone, initialDate = team.deadline }) {
   async function submit(e) {
     e.preventDefault();
     const result = await mutate(
@@ -973,7 +1019,7 @@ function TaskForm({ team, me, leader, mutate, busy, onDone }) {
           <input
             name="date"
             type="date"
-            defaultValue={team.deadline}
+            defaultValue={initialDate}
             required
           />
         </Field>
@@ -1096,8 +1142,9 @@ function ScheduleForm({ team, busy, mutate, onSaved }) {
     </form>
   );
 }
-function TeamCalendar({ team }) {
+function TeamCalendar({ team, me, leader, readonly, mutate, busy }) {
   const today = localDate();
+  const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState(today);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [year, mon] = month.split("-").map(Number);
@@ -1164,6 +1211,10 @@ function TeamCalendar({ team }) {
       </div>
       <div className="calendar-events">
         <h3>{selected}</h3>
+        {IS_HOSTED && !readonly && me && <button type="button" className="button small outline"
+          aria-expanded={adding} onClick={() => setAdding(!adding)}>선택한 날짜에 할 일 추가</button>}
+        {IS_HOSTED && !readonly && me && adding && <TaskForm key={selected} initialDate={selected}
+          {...{ team, me, leader, mutate, busy }} onDone={() => setAdding(false)} />}
         {!entries.length && !meeting && !deadline ? (
           <p className="muted">등록된 일정이 없어요.</p>
         ) : (
@@ -1191,6 +1242,8 @@ function Activity({ team, me, readonly, mutate, busy }) {
   const [selectedDate, setSelectedDate] = useState("");
   const activities = selectedDate ? team.activities.filter((entry) =>
     activityDay.format(new Date(entry.createdAt)) === selectedDate) : team.activities;
+  const completed = selectedDate ? team.tasks.filter((task) => task.status === "done" && task.completedAt &&
+    activityDay.format(new Date(task.completedAt)) === selectedDate) : [];
   async function submit(e) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -1219,6 +1272,9 @@ function Activity({ team, me, readonly, mutate, busy }) {
           <h2>{selectedDate ? `${shortTeamDate(selectedDate)} 활동 기록` : "함께한 과정"}</h2>
           {selectedDate && <button type="button" className="underlined" onClick={() => setSelectedDate("")}>전체 기록 보기</button>}
         </div>
+        {completed.length > 0 && <ul>{completed.map((task) => <li key={task.id}>
+          {task.review?.status === "approved" ? "검토 승인" : "할 일 완료"} · {task.title}
+        </li>)}</ul>}
         {selectedDate && !activities.length ? <p role="status">이 날짜에 남긴 기록이 없어요.</p> : !activities.length ? (
           <Empty icon={NotebookPen} title="첫 기록을 기다리고 있어요">
             완성본이 아니어도 괜찮아요.
@@ -1243,6 +1299,7 @@ function Activity({ team, me, readonly, mutate, busy }) {
                   </time>
                 </div>
                 <h3>{a.title}</h3>
+                {a.updatedAt && <small>수정됨</small>}
                 {a.taskId && <p className="helper">관련 할 일 · {team.tasks.find((task) => task.id === a.taskId)?.title || a.taskTitle || "삭제된 할 일"}</p>}
                 <p className="activity-content">{a.content}</p>
                 {a.attachment && IS_HOSTED && (
@@ -1265,6 +1322,22 @@ function Activity({ team, me, readonly, mutate, busy }) {
                     근거 자료 보기 <ExternalLink size={16} />
                   </a>
                 )}
+                {IS_HOSTED && !readonly && me?.id === a.authorId && team.finish?.activityId !== a.id &&
+                  !team.tasks.some((task) => task.review?.activityId === a.id) && <details className="disclosure">
+                    <summary>기록 수정·삭제</summary>
+                    <form className="stack-form" onSubmit={async (event) => {
+                      event.preventDefault();
+                      const details = event.currentTarget.closest("details");
+                      if (await mutate("activityupdate", { id: a.id, ...Object.fromEntries(new FormData(event.currentTarget)) }, "기록을 수정했어요.")) details.open = false;
+                    }}>
+                      <Field label="제목"><input name="title" defaultValue={a.title} required maxLength={150} /></Field>
+                      <Field label="내용"><textarea name="content" defaultValue={a.content} required maxLength={10000} /></Field>
+                      <button className="button small outline" disabled={busy}>수정 저장</button>
+                    </form>
+                    <button type="button" className="text-button" disabled={busy} onClick={() => {
+                      if (window.confirm("이 활동 기록을 삭제할까요?")) mutate("activityremove", { id: a.id }, "기록을 삭제했어요.");
+                    }}>기록 삭제</button>
+                  </details>}
               </article>
             ))}
           </div>
@@ -1340,8 +1413,8 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
               <h3>
                 {member.name} <small>{member.leader ? "팀장" : "팀원"}</small>
               </h3>
-              <p>{member.role}</p>
-              <p>기한 {member.deadline}</p>
+              <p>{member.role === "선호 선택 중" && IS_HOSTED ? "선호 역할 미선택" : member.role}</p>
+              <p>{IS_HOSTED ? `팀 제출일 ${team.deadline}` : `기한 ${member.deadline}`}</p>
               <p className="olive member-count">
                 활동 기록{" "}
                 {team.activities.filter((a) => a.authorId === member.id).length}
@@ -1387,14 +1460,14 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
                 maxLength={100}
               />
             </Field>
-            <Field label="기한">
+            {!IS_HOSTED && <Field label="기한">
               <input
                 name="deadline"
                 type="date"
                 defaultValue={me.deadline}
                 required
               />
-            </Field>
+            </Field>}
           </div>
           <button className="button lime" disabled={busy}>
             변경 저장 <Check size={18} />
@@ -1471,6 +1544,12 @@ const evaluationCriteria = [
   ["communication", "소통"],
 ];
 
+const evaluationGuides = {
+  participation: ["팀 작업에 거의 참여하지 않음", "요청을 받은 뒤 일부 작업에 참여함", "맡은 작업에 꾸준히 참여함", "맡은 일 외에도 필요한 작업을 도움", "필요한 일을 먼저 찾아 팀을 도움"],
+  responsibility: ["약속한 일을 마치지 못함", "반복해서 확인한 뒤에야 일을 마침", "맡은 일을 마감에 맞춰 끝냄", "작업을 제때 끝내고 다음 담당자에게 전달함", "일정 문제를 미리 공유하고 해결함"],
+  communication: ["진행 상황을 거의 공유하지 않음", "확인을 요청받으면 진행 상황을 답함", "진행 상황과 필요한 내용을 공유함", "변경 사항과 어려움을 먼저 공유함", "의견을 정리하고 팀의 합의를 도움"],
+};
+
 function evaluationScores(data) {
   return evaluationCriteria.map(([name]) => Number(data.get(name)));
 }
@@ -1482,7 +1561,7 @@ function EvaluationScoreFields({ scores }) {
         <option value="" disabled>점수 선택</option>
         {[1, 2, 3, 4, 5].map((score) => (
           <option key={score} value={score}>
-            {score}점{score === 1 ? " · 보완 필요" : score === 5 ? " · 매우 좋음" : ""}
+            {score}점 · {evaluationGuides[name][score - 1]}
           </option>
         ))}
       </select>
@@ -1545,6 +1624,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
         targetId,
         scores: evaluationScores(data),
         comment: data.get("comment"),
+        privateComment: data.get("privateComment") || "",
       },
       "상호 평가를 저장했어요.",
     );
@@ -1586,6 +1666,8 @@ function Reviews({ team, me, readonly, mutate, busy }) {
                   ))}
                 </div>
                 {e.comment && <p className="activity-content">{e.comment}</p>}
+                {readonly && e.privateComment && <div className="notice"><strong>교수님에게만 전달된 의견</strong>
+                  <p className="activity-content">{e.privateComment}</p></div>}
               </article>
             ))}
           </div>
@@ -1635,6 +1717,9 @@ function Reviews({ team, me, readonly, mutate, busy }) {
                   placeholder="동료의 기여와 개선할 점을 적어 주세요. 이름이나 개인 정보는 적지 마세요."
                 />
               </Field>
+              {IS_HOSTED && <Field label="교수님에게만 전달할 의견 (선택)">
+                <textarea name="privateComment" maxLength={2000} />
+              </Field>}
               <button className="button lime" disabled={busy}>
                 평가 저장 <Check size={18} />
               </button>
@@ -1643,6 +1728,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
               </p>
             </form>
           )}
+          {IS_HOSTED && <Field label="근거 자료 링크 (선택)"><input name="link" type="url" maxLength={2000} placeholder="https://…" /></Field>}
         </section>
       )}
       {!readonly && team.finalizedAt && !team.evaluationOpen && <p>상호 평가 제출이 마감됐어요.</p>}
@@ -1678,6 +1764,8 @@ function CopyButton({ text, children, className = "outline", icon = false }) {
   );
 }
 function Invites({ team, mutate, busy }) {
+  const { account } = useUI();
+  const [recoveryCode, setRecoveryCode] = useState("");
   const expired = IS_HOSTED && Date.parse(team.inviteExpiresAt) <= Date.now();
   return (
     <>
@@ -1685,7 +1773,7 @@ function Invites({ team, mutate, busy }) {
         {[
           [
             "팀원 초대",
-            "이름·역할·기한을 정하고 활동에 참여해요.",
+            "초대 코드와 이름을 입력해 팀방에 참여해요.",
             team.memberCode,
           ],
           [
@@ -1737,8 +1825,19 @@ function Invites({ team, mutate, busy }) {
                 }, "교수님 열람 권한을 변경했어요.")}>
                   {request.status === "approved" ? "열람 권한 해제" : "열람 승인"}
                 </button>
+                {request.status === "pending" && <button className="button small outline" disabled={busy}
+                  onClick={() => mutate("professor", { account: request.account, status: "revoked" }, "열람 요청을 거절했어요.")}>거절</button>}
               </div>
             )) : <p className="muted">아직 열람 요청이 없어요.</p>}
+            {account?.guest && <details className="disclosure">
+              <summary>게스트 팀장 복구 코드</summary>
+              <p>브라우저 기록을 잃어도 이 코드로 팀장 권한을 복구할 수 있어요. 코드는 본인만 보관해 주세요.</p>
+              {recoveryCode ? <CopyButton text={recoveryCode}>복구 코드 복사</CopyButton> :
+                <button className="button small outline" disabled={busy} onClick={async () => {
+                  const result = await mutate("recovery", {}, "복구 코드를 발급했어요.");
+                  if (result?.recoveryCode) setRecoveryCode(result.recoveryCode);
+                }}>복구 코드 발급</button>}
+            </details>}
           </section>
         </>
       )}

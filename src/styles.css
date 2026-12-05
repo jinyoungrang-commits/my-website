@@ -1158,6 +1158,9 @@ input[type="checkbox"]:disabled {
 .today-grid > div { min-width: 0; }
 .today-section-head { margin-bottom: 12px; flex-wrap: wrap; }
 .today-scroll { overflow-x: auto; }
+.landing-team-preview { margin-block: 36px; }
+.landing-team-preview .today-scroll { margin-block: 12px; }
+.tab-count { margin-inline-start: 6px; padding: 2px 6px; border-radius: 8px; background: #fff0ef; color: #a82b30; }
 .today-heat, .today-task-table { width: 100%; border-collapse: collapse; }
 .today-heat { min-width: 710px; table-layout: fixed; text-align: center; }
 .today-heat th, .today-heat td { padding: 3px; }

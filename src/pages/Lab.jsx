@@ -16,10 +16,13 @@ import {
   ErrorText,
   useUI,
 } from "../main";
-import { request, remember, savedRooms, sampleTasks, localDate } from "../api";
+import { request, remember, savedRooms, sampleTasks, localDate, daysUntil } from "../api";
 import { IS_BROWSER_DEMO, IS_HOSTED } from "../config";
 
 export function Lab() {
+  const navigate = useNavigate();
+  const [recoveryError, setRecoveryError] = useState("");
+  const [recovering, setRecovering] = useState(false);
   const [image, setImage] = useState(null);
   const [imageError, setImageError] = useState("");
   const [rooms, setRooms] = useState(() => IS_BROWSER_DEMO ? savedRooms() : []);
@@ -54,6 +57,19 @@ export function Lab() {
     }
     setImage({ name: file.name, url: URL.createObjectURL(file) });
   }
+  function roomLinks(items) {
+    return items.map((room) => {
+      const days = room.deadline ? daysUntil(room.deadline) : null;
+      return <Link className="recent-room" key={room.id} to={`/lab/team/${room.id}`}>
+        <span>{room.name}<small>
+          {room.kind === "professor" ? "교수님" : room.kind === "leader" ? "팀장" : "팀원"}
+          {days !== null && !room.finalizedAt && ` · ${days === 0 ? "오늘 마감" : days > 0 ? `D-${days}` : `D+${-days}`}`}
+          {mine && !room.finalizedAt && room.kind !== "professor" && ` · 남은 내 할 일 ${room.remainingTasks ?? 0}개`}
+          {room.recentFeedback && " · 최근 교수님 피드백"}
+        </small></span><Arrow />
+      </Link>;
+    });
+  }
   return (
     <>
       <Header />
@@ -86,27 +102,31 @@ export function Lab() {
         {rooms.length > 0 && (
           <section className="recent-rooms">
             <h2>참여한 팀방</h2>
-            {rooms.map((room) => (
-              <Link
-                className="recent-room"
-                key={room.id}
-                to={`/lab/team/${room.id}`}
-              >
-                <span>
-                  {room.name}
-                  <small>
-                    {room.kind === "professor"
-                      ? "교수님 · 열람 전용"
-                      : room.kind === "leader"
-                        ? "팀장"
-                        : "팀원"}
-                  </small>
-                </span>
-                <Arrow />
-              </Link>
-            ))}
+            {roomLinks(rooms.filter((room) => !room.finalizedAt))}
+            {rooms.some((room) => room.finalizedAt) && <details className="disclosure">
+              <summary>마무리한 팀방</summary>
+              {roomLinks(rooms.filter((room) => room.finalizedAt))}
+            </details>}
           </section>
         )}
+        {mine && <details className="disclosure">
+          <summary>게스트 팀장 권한 복구</summary>
+          <form className="stack-form" onSubmit={async (event) => {
+            event.preventDefault();
+            const values = Object.fromEntries(new FormData(event.currentTarget));
+            setRecovering(true);
+            setRecoveryError("");
+            try {
+              const { id } = await request("/api/recover", values);
+              navigate(`/lab/team/${id}`);
+            } catch (error) { setRecoveryError(error.message); }
+            finally { setRecovering(false); }
+          }}>
+            <Field label="미리 발급받은 팀장 복구 코드"><input name="code" required maxLength={50} /></Field>
+            <ErrorText>{recoveryError}</ErrorText>
+            <button className="button small outline" disabled={recovering}>팀장 권한 복구하기</button>
+          </form>
+        </details>}
         {!IS_HOSTED && <>
           <aside className="notice">
             <strong>나침반으로 계획부터 잡고 싶나요?</strong>
@@ -208,7 +228,7 @@ export function Plan() {
         consent,
       });
       remember(result);
-      navigate(`/lab/team/${result.team.id}`);
+      navigate(`/lab/team/${result.team.id}${IS_HOSTED ? "?tab=invite" : ""}`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -299,7 +319,7 @@ export function NewTeam() {
         size: Number(values.size),
       });
       remember(result);
-      navigate(`/lab/team/${result.team.id}`);
+      navigate(`/lab/team/${result.team.id}${IS_HOSTED ? "?tab=invite" : ""}`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -321,6 +341,7 @@ export function NewTeam() {
         </h1>
         <p className="intro">팀방을 만들고, 함께할 팀원을 초대해 보세요.</p>
         <form className="card stack-form" onSubmit={create}>
+          <p className="helper">아래 항목은 모두 필수예요.</p>
           <Field label="팀 이름">
             <input
               name="name"
@@ -474,11 +495,6 @@ export function Join() {
       <main className="join-page content-width page-main">
         <div className="join-intro">
           <h1>초대받은 팀방에 입장하기</h1>
-          <p className="intro">
-            팀방을 만들고, 팀원·교수님을 초대하고.
-            <br />
-            함께한 과정을 기록하며 상호 평가까지 경험해 보세요.
-          </p>
           <aside className="notice">
             <strong>
               {IS_BROWSER_DEMO
@@ -492,26 +508,21 @@ export function Join() {
             </p>
           </aside>
         </div>
-        <Link className="back-link" to="/lab">
-          과제 넣기로 돌아가기
-        </Link>
         <div className="join-choice" role="group" aria-label="참여 유형">
           {[
             [
               "member",
-              "02",
               Users,
               "팀원으로 참여하기",
-              "받은 코드로 입장하고 이름, 역할, 기한을 정해요.",
+              "초대 코드와 팀방에서 사용할 이름을 입력해요.",
             ],
             [
               "professor",
-              "03",
               GraduationCap,
               "교수님으로 열람하기",
               "교수님용 초대로 활동 기록과 상호 평가 결과를 확인해요.",
             ],
-          ].map(([value, num, Icon, title, copy]) => (
+          ].map(([value, Icon, title, copy]) => (
             <button
               key={value}
               className={`card choice-card ${kind === value ? "selected" : ""}`}
@@ -522,7 +533,6 @@ export function Join() {
               }}
             >
               <div>
-                <span className="number-tag">{num}</span>
                 <Icon size={20} />
               </div>
               <h2>{title}</h2>
@@ -543,7 +553,7 @@ export function Join() {
             state={{ returnTo: `/lab/join?${params.toString()}` }}>기존 계정으로 로그인</Link>}
           <Field
             label={
-              professor ? "교수님용 초대 코드 (P-)" : "팀원용 초대 코드 (M-)"
+              professor ? "교수님용 초대 코드 (P-) · 필수" : "팀원용 초대 코드 (M-) · 필수"
             }
           >
             <input
@@ -556,13 +566,13 @@ export function Join() {
             />
           </Field>
           {(!professor || IS_HOSTED) && (
-            <Field label={professor ? "교수님 이름" : "내 이름"}>
+            <Field label={professor ? "교수님 이름 · 필수" : "내 이름 · 필수"}>
               <input
                 name="name"
                 className="name-input"
                 required
                 maxLength={40}
-                placeholder="팀원들에게 보일 이름"
+                placeholder={professor ? "팀장이 열람 요청을 확인할 이름" : "팀원들에게 보일 이름"}
                 autoComplete="name"
               />
             </Field>
