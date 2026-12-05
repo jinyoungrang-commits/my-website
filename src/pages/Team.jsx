@@ -30,7 +30,7 @@ const tabs = [
 export function Team() {
   const { teamId } = useParams();
   const [params, setParams] = useSearchParams();
-  const tab = tabs.some((t) => t[0] === params.get("tab"))
+  const requestedTab = tabs.some((t) => t[0] === params.get("tab"))
     ? params.get("tab")
     : "today";
   const [team, setTeam] = useState(null);
@@ -89,8 +89,10 @@ export function Team() {
   const me = team?.members.find((m) => m.id === team.viewer.memberId);
   const readonly = team?.viewer.kind === "professor";
   const leader = team?.viewer.kind === "leader";
-  const primaryTabs = IS_HOSTED ? tabs.slice(0, 3) : tabs;
-  const moreTabs = IS_HOSTED ? tabs.slice(3).filter(([key]) => key !== "invite" || leader) : [];
+  const tab = readonly && requestedTab === "reviews" ? "today" : requestedTab;
+  const visibleTabs = tabs.filter(([key]) => !readonly || (key !== "reviews" && key !== "invite"));
+  const primaryTabs = IS_HOSTED ? visibleTabs.slice(0, 3) : visibleTabs;
+  const moreTabs = IS_HOSTED ? visibleTabs.slice(3).filter(([key]) => key !== "invite" || leader) : [];
   const selectedMore = moreTabs.find(([key]) => key === tab)?.[1];
   const shared = {
     team,
@@ -121,7 +123,6 @@ export function Team() {
         </div>
         <nav className={`team-tabs${IS_HOSTED ? " team-tabs-compact" : ""}`} aria-label="팀방 메뉴">
           {primaryTabs
-            .filter((t) => !readonly || t[0] !== "invite")
             .map(([value, label]) => (
               <button
                 key={value}
@@ -151,7 +152,7 @@ export function Team() {
         </nav>
         {readonly && (
           <p className="readonly-banner">
-            교수님으로 참여 중이에요. 진행 상황과 상호 평가를 확인할 수 있어요.
+            교수님으로 참여 중이에요. 팀의 진행 상황을 확인할 수 있어요.
             {IS_HOSTED && " 교수님 피드백 탭에서 팀에 의견을 남길 수 있어요."}
           </p>
         )}
@@ -1371,11 +1372,9 @@ function Reviews({ team, me, readonly, mutate, busy }) {
   return (
     <div className="two-columns review-layout">
       <section className="card review-results">
-        <h2>상호 평가 결과</h2>
+        <h2>내가 작성한 평가</h2>
         <p className="helper review-description">
-          평가자 이름은 교수님에게만 표시됩니다. 팀장·교수님은 전체 결과를,
-          팀원은 자신이 작성한 평가를 볼 수 있어요. 1점(보완 필요)부터 5점(매우
-          좋음)까지의 참고 의견이며 성적이 아닙니다.
+          작성한 평가는 본인만 볼 수 있어요.
         </p>
         {!team.evaluations.length ? (
           <Empty icon={Users} title="아직 작성된 평가가 없어요." />
@@ -1391,7 +1390,6 @@ function Reviews({ team, me, readonly, mutate, busy }) {
                   </small>
                 </h3>
                 <p className="helper">
-                  {readonly ? `작성자 · ${e.authorName}` : "팀원 의견"} ·{" "}
                   {e.createdAt.slice(0, 10)}
                 </p>
                 <div className="score-summary">
@@ -1510,7 +1508,7 @@ function Invites({ team, mutate, busy }) {
           ],
           [
             "교수님 초대",
-            IS_HOSTED ? "팀장이 승인하면 활동과 상호 평가를 열람할 수 있어요." : "활동과 상호 평가 결과를 열람만 해요.",
+            IS_HOSTED ? "팀장이 승인하면 팀의 진행 상황을 열람할 수 있어요." : "팀의 진행 상황을 열람할 수 있어요.",
             team.professorCode,
           ],
         ].map(([title, copy, code]) => (

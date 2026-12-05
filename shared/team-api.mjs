@@ -102,18 +102,9 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       delete result.memberCode;
       delete result.professorCode;
     }
-    result.evaluations = result.evaluations
-      .filter(
-        (e) =>
-          leader || auth.kind === "professor" || e.authorId === auth.member_id,
-      )
-      .map((e) => {
-        if (auth.kind !== "professor") {
-          delete e.authorId;
-          delete e.authorName;
-        }
-        return e;
-      });
+    result.evaluations = auth.kind === "professor" ? [] : result.evaluations
+      .filter((evaluation) => evaluation.authorId === auth.member_id)
+      .map(({ authorId, authorName, ...evaluation }) => evaluation);
     result.viewer = { memberId: auth.member_id, kind: auth.kind };
     return result;
   }
