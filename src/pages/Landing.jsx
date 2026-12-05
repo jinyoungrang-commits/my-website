@@ -81,8 +81,8 @@ export function Landing() {
             </a>
           </div>
         </section>
-        {IS_HOSTED && <section className="landing-width card">
-          <h2>교수님도 참여할 수 있어요</h2>
+        {IS_HOSTED && <section className="landing-width card professor-landing" aria-labelledby="professor-landing-title">
+          <h2 id="professor-landing-title">교수님도 참여할 수 있어요</h2>
           <p>팀장이 열람을 승인하면 진행 기록과 기여도 평가를 확인하고, 피드백을 남기거나 평가 마감과 결과 공개 일시를 정할 수 있어요.</p>
         </section>}
         <section className="why landing-width" id="why">
