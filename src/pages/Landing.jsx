@@ -41,7 +41,7 @@ export function Landing() {
             </h1>
             <p className="hero-description">
               {IS_HOSTED
-                ? "할 일을 나누고 진행 기록을 공유해요. 회원가입 없이 시작할 수 있어요."
+                ? "할 일을 나누고 진행 기록을 공유해요."
                 : "역할과 마감일을 한눈에 보고, 결과물과 과정을 함께 남겨요."}
             </p>
             <div className="hero-actions">
@@ -49,6 +49,7 @@ export function Landing() {
                 <>
                   <button className="button dark" disabled={starting} onClick={() => openTeam("/lab/new")}>새 팀 만들기</button>
                   <button className="button outline" disabled={starting} onClick={() => openTeam("/lab/join")}>초대 코드로 참여</button>
+                  <Link className="button outline" to="/lab?view=mine">팀방 입장</Link>
                 </>
               ) : <Link to="/lab" className="button dark">
                 팀 생성하기 <Arrow />
