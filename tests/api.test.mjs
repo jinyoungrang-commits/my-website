@@ -5,8 +5,37 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { createApi } from "../shared/team-api.mjs";
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "dagachi-api-"));
 const port = Number(process.env.DAGACHI_TEST_PORT || 3109);
+test("초대 링크의 재입장 확인은 참여 정보를 변경하지 않는다", async () => {
+  const team = {
+    id: "team", memberCode: "M-123", professorCode: "P-123",
+    evaluations: [], professorRequests: { professor: { status: "pending", verification: "ABCD" } },
+  };
+  const memberships = {
+    member: { kind: "member", member_id: "member" },
+    professor: { kind: "professor", member_id: null },
+  };
+  const api = createApi(null, {
+    accountTeams: true,
+    store: {
+      findInvite: async () => ({ data: team }),
+      membership: async (account) => memberships[account],
+      participate: () => assert.fail("재입장 확인 중 참여 정보를 추가했습니다."),
+      save: () => assert.fail("재입장 확인 중 팀방을 변경했습니다."),
+    },
+  });
+  const check = (code, account) => api({ method: "POST" }, "/api/join", { code, checkOnly: true }, account);
+  assert.equal((await check("M-123", "member")).team.viewer.memberId, "member");
+  assert.deepEqual(await check("M-123", "newcomer"), { alreadyJoined: false });
+  assert.deepEqual(await check("P-123", "newcomer"), { alreadyJoined: false });
+  assert.deepEqual(await check("P-123", "professor"), { pending: true, verification: "ABCD" });
+  team.professorRequests.professor.status = "approved";
+  assert.equal((await check("P-123", "professor")).team.viewer.kind, "professor");
+  team.professorRequests.professor.status = "revoked";
+  await assert.rejects(check("P-123", "professor"), { status: 403 });
+});
 let server;
 async function start() {
   server = spawn(process.execPath, ["server/index.mjs"], {

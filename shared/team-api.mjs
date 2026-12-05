@@ -208,6 +208,14 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       if (prior && (!store || prior.kind !== "professor" ||
           team.professorRequests?.[accountId]?.status === "approved"))
         return { team: view(team, prior, accountId) };
+      if (input.checkOnly === true) {
+        const previous = prior?.kind === "professor" && team.professorRequests?.[accountId];
+        if (previous?.status === "revoked")
+          fail("열람 권한이 해제되었어요. 팀장에게 문의해 주세요.", 403);
+        if (previous?.status === "pending")
+          return { pending: true, verification: previous.verification };
+        return { alreadyJoined: false };
+      }
       if (store && Date.now() >= (team.inviteExpiresAt
           ? Date.parse(team.inviteExpiresAt) : Date.parse(team.createdAt) + inviteLifetime))
         fail("초대가 만료됐어요. 팀장에게 새 초대를 받아 주세요.", 410);

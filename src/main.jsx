@@ -33,7 +33,7 @@ export function Logo() {
 export function Header({ landing = false }) {
   const { open, account } = useUI();
   const accountLink = IS_HOSTED
-    ? <Link to="/account" className="account-link">내 계정</Link>
+    ? <Link to={account && !account.guest ? "/account" : "/login"} className="account-link">{account && !account.guest ? "내 계정" : "로그인"}</Link>
     : !IS_BROWSER_DEMO && <Link to="/login" className="account-link">{account ? "내 계정" : "로그인"}</Link>;
   return (
     <header
@@ -259,7 +259,7 @@ function Modal({ kind, close }) {
                 <p>
                   팀방 기록은 참여한 팀원과 교수님이 볼 수 있습니다. 상호 평가는
                   작성자와 열람 권한을 받은 교수님이 볼 수 있으며, 평가자 이름은 교수님 화면에 표시됩니다.
-                  교수님은 열람만 할 수 있습니다.
+                  {IS_HOSTED ? "열람 권한을 받은 교수님은 팀에 피드백을 남길 수 있습니다." : "교수님은 열람만 할 수 있습니다."}
                 </p>
               </>
             )}

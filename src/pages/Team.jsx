@@ -434,7 +434,7 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
                     <span>{task.title}</span>
                     {task.status !== "done" && task.assigneeId === me?.id && Date.parse(task.assignedAt) > end - 7 * 86400000 &&
                       <small className="today-new">최근 배정</small>}
-                  </button></td><td><span className="today-person">{avatar(member?.name)}{member?.name || "미배정"}</span></td>
+                  </button></td><td><span className="today-person">{avatar(member?.name)}<span>{member?.name || "미배정"}</span></span></td>
                     <td>{taskDate(task)}</td></tr>
                   {expanded === task.id && <tr><td colSpan={3}><TaskRow {...{ task, team, busy, mutate }} readonly={!canEdit} /></td></tr>}
                 </React.Fragment>;

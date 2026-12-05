@@ -1159,12 +1159,13 @@ input[type="checkbox"]:disabled {
 .today-section-head { margin-bottom: 12px; flex-wrap: wrap; }
 .today-scroll { overflow-x: auto; }
 .today-heat, .today-task-table { width: 100%; border-collapse: collapse; }
-.today-heat { min-width: 535px; table-layout: fixed; text-align: center; }
+.today-heat { min-width: 710px; table-layout: fixed; text-align: center; }
 .today-heat th, .today-heat td { padding: 3px; }
 .today-heat thead th, .today-heat td:last-child { color: var(--today-muted); font-size: 11px; font-weight: 500; }
 .today-heat th:first-child { width: 120px; text-align: left; }
 .today-heat th:last-child { width: 42px; }
 .today-person { min-width: 0; }
+.today-person > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .today-person small, .today-record small { display: block; color: var(--today-muted); font-size: 12px; font-weight: 400; }
 .today-avatar {
   display: inline-grid; place-items: center; flex: 0 0 25px;
@@ -1214,6 +1215,16 @@ input[type="checkbox"]:disabled {
 @media (max-width: 900px) {
   .today-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .today-aside { border-inline-end: 0; border-bottom: 1px solid var(--today-line); padding: 0 0 10px; }
+}
+@media (max-width: 540px) {
+  .today-task-table { min-width: 0; }
+  .today-task-table :is(th, td) { padding-inline: 5px; }
+  .today-task-table th:nth-child(2) { width: 29%; }
+  .today-task-table th:nth-child(3) { width: 68px; }
+  .today-task-table .today-person { gap: 4px; }
+  .today-task-table .today-avatar { display: none; }
+  .today-task-toggle { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .today-task-table .today-chip { padding-inline: 4px; white-space: normal; word-break: keep-all; }
 }
 .team-title {
   font-size: 30px;

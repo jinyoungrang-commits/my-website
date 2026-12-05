@@ -14,6 +14,7 @@ import {
   Field,
   Consent,
   ErrorText,
+  useUI,
 } from "../main";
 import { request, remember, savedRooms, sampleTasks, localDate } from "../api";
 import { IS_BROWSER_DEMO, IS_HOSTED } from "../config";
@@ -379,22 +380,63 @@ export function NewTeam() {
 
 export function Join() {
   const [params] = useSearchParams();
+  const { account } = useUI();
   const inviteCode = (params.get("code") || "").trim().toUpperCase();
   const [kind, setKind] = useState(
     inviteCode.startsWith("P-") ? "professor" : "member",
   );
   const [code, setCode] = useState(inviteCode);
   const [verification, setVerification] = useState("");
+  const [pendingCode, setPendingCode] = useState("");
+  const [checkedInvite, setCheckedInvite] = useState("");
   useEffect(() => {
     setCode(inviteCode);
     setKind(inviteCode.startsWith("P-") ? "professor" : "member");
     setError("");
+    setVerification("");
+    setPendingCode("");
   }, [inviteCode]);
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const professor = kind === "professor";
+  useEffect(() => {
+    const codeToCheck = pendingCode || inviteCode;
+    if (!IS_HOSTED || !/^[MP]-[A-Z0-9]+$/.test(codeToCheck)) return;
+    let active = true;
+    let timer;
+    let waitingForApproval = Boolean(pendingCode);
+    async function check() {
+      try {
+        const result = await request("/api/join", { code: codeToCheck, checkOnly: true });
+        if (!active) return;
+        if (result.team) {
+          navigate(`/lab/team/${result.team.id}`, { replace: true });
+        } else if (result.pending) {
+          waitingForApproval = true;
+          setVerification(result.verification);
+          timer = setTimeout(check, 5000);
+        }
+      } catch (err) {
+        if (active) {
+          if (err.status === 403 || err.status === 404) {
+            setVerification("");
+            setError(err.message);
+          } else if (waitingForApproval) {
+            timer = setTimeout(check, 5000);
+          }
+        }
+      } finally {
+        if (active) setCheckedInvite(codeToCheck);
+      }
+    }
+    check();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [inviteCode, pendingCode, navigate]);
   async function join(e) {
     e.preventDefault();
     setBusy(true);
@@ -412,6 +454,7 @@ export function Join() {
       const result = await request("/api/join", { code: cleanedCode, name, consent });
       if (result.pending) {
         setVerification(result.verification);
+        setPendingCode(cleanedCode);
         return;
       }
       remember(result);
@@ -421,6 +464,9 @@ export function Join() {
     } finally {
       setBusy(false);
     }
+  }
+  if (IS_HOSTED && /^[MP]-[A-Z0-9]+$/.test(inviteCode) && checkedInvite !== inviteCode && !pendingCode) {
+    return <><Header /><main className="content-width page-main" role="status">팀방 참여 여부를 확인하고 있어요…</main></>;
   }
   return (
     <>
@@ -485,11 +531,16 @@ export function Join() {
             </button>
           ))}
         </div>
-        <form className="card stack-form join-form" onSubmit={join}>
+        {verification ? <section className="card stack-form join-form" role="status">
+          <h2>교수님 열람 승인 대기 중</h2>
+          <p>확인 번호 <strong>{verification}</strong>를 팀장에게 알려주세요. 승인되면 팀방이 자동으로 열려요.</p>
+        </section> : <form className="card stack-form join-form" onSubmit={join}>
           <h2>
             {professor ? "교수님으로 팀방 열람하기" : "우리 팀에 합류하기"}
           </h2>
           {IS_HOSTED && <Link className="underlined" to="/lab?view=mine">이미 참여했어요 · 내 팀방 열기</Link>}
+          {IS_HOSTED && account?.guest && inviteCode && <Link className="underlined" to="/login"
+            state={{ returnTo: `/lab/join?${params.toString()}` }}>기존 계정으로 로그인</Link>}
           <Field
             label={
               professor ? "교수님용 초대 코드 (P-)" : "팀원용 초대 코드 (M-)"
@@ -518,12 +569,6 @@ export function Join() {
           )}
           {!professor && <Consent checked={consent} onChange={setConsent} />}
           <ErrorText>{error}</ErrorText>
-          {verification && (
-            <p role="status" className="notice">
-              확인 번호 <strong>{verification}</strong>를 팀장에게 직접 알려주세요.
-              팀장이 승인한 뒤 아래 버튼을 다시 누르면 열람할 수 있어요.
-            </p>
-          )}
           <button
             className="button lime"
             disabled={busy || !code || (!professor && !consent)}
@@ -531,7 +576,7 @@ export function Join() {
             {busy ? "입장 중…" : professor ? (IS_HOSTED ? "열람 요청·확인" : "팀방 열람하기") : "팀방 입장하기"}{" "}
             <Arrow />
           </button>
-        </form>
+        </form>}
       </main>
       <Footer />
     </>
