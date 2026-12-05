@@ -41,7 +41,7 @@ export function Landing() {
             </h1>
             <p className="hero-description">
               {IS_HOSTED
-                ? "할 일을 나누고 진행 기록을 공유해요."
+                ? "할 일을 나누고 진행 기록을 공유해요"
                 : "역할과 마감일을 한눈에 보고, 결과물과 과정을 함께 남겨요."}
             </p>
             <div className="hero-actions">
