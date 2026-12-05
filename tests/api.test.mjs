@@ -8,6 +8,51 @@ import { DatabaseSync } from "node:sqlite";
 import { createApi } from "../shared/team-api.mjs";
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "dagachi-api-"));
 const port = Number(process.env.DAGACHI_TEST_PORT || 3109);
+test("마무리 확정, 평가 마감 및 익명 공개에 역할과 시간을 적용한다", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-06T00:00:00Z") });
+  const members = ["leader", "member", "other"].map((id) => ({ id, name: id }));
+  const previous = { id: "old", targetId: "member", authorId: "other", authorName: "other",
+    scores: [1, 1, 1], comment: "기존 평가", createdAt: "2026-12-05T10:00:00.000Z" };
+  let room = { id: "abc", createdAt: "2026-12-05T00:00:00Z", members, tasks: [], activities: [],
+    evaluations: [previous], professorRequests: { professor: { status: "approved" } } };
+  let counter = 0;
+  const api = createApi(null, {
+    accountTeams: true, randomHex: () => String(++counter),
+    store: {
+      read: async () => structuredClone(room),
+      save: async (team) => { room = team; },
+      membership: async (account) => ({
+        kind: account === "leader" ? "leader" : account.startsWith("professor") ? "professor" : "member",
+        member_id: account,
+      }),
+    },
+  });
+  const update = (action, input, account) => api({ method: "POST" }, `/api/teams/abc/${action}`, input, account);
+  const read = (account) => api({ method: "GET" }, "/api/teams/abc", {}, account);
+  const evaluation = { targetId: "member", scores: [4, 5, 4], comment: "기한을 잘 맞췄어요." };
+  const schedule = { deadlineAt: "2026-12-06T10:00", releaseAt: "2026-12-06T11:00" };
+  await assert.rejects(update("evaluation", evaluation, "leader"), { status: 409 });
+  await assert.rejects(update("finalize", {}, "leader"), { status: 409 });
+  await update("finish", { link: "https://example.com/result", reflection: "회고" }, "leader");
+  await assert.rejects(update("finalize", {}, "member"), { status: 403 });
+  assert.equal((await update("finalize", {}, "leader")).evaluationOpen, true);
+  await assert.rejects(update("activity", { title: "추가", content: "기록" }, "member"), { status: 409 });
+  await assert.rejects(update("finish", { link: "https://example.com/result", reflection: "수정" }, "leader"), { status: 409 });
+  await assert.rejects(update("evaluationschedule", schedule, "leader"), { status: 403 });
+  await assert.rejects(update("evaluationschedule", schedule, "professorPending"), { status: 403 });
+  await assert.rejects(update("evaluationschedule", { ...schedule, releaseAt: "2026-12-06T09:30" }, "professor"), { status: 400 });
+  await update("evaluationschedule", schedule, "professor");
+  await update("evaluation", evaluation, "leader");
+  assert.equal((await read("member")).receivedEvaluations, undefined);
+  assert.equal((await read("professor")).evaluations.at(-1).authorName, "leader");
+  t.mock.timers.setTime(Date.parse("2026-12-06T01:00:00Z"));
+  await assert.rejects(update("evaluation", evaluation, "leader"), { status: 409 });
+  assert.equal((await read("member")).receivedEvaluations, undefined);
+  t.mock.timers.setTime(Date.parse("2026-12-06T02:00:00Z"));
+  assert.deepEqual((await read("member")).receivedEvaluations, [{ scores: evaluation.scores, comment: evaluation.comment }]);
+  assert.deepEqual((await read("other")).receivedEvaluations, []);
+  await assert.rejects(update("evaluationschedule", schedule, "professor"), { status: 409 });
+});
 test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한다", async () => {
   const members = ["leader", "member", "other"].map((id) => ({ id, name: id }));
   let room = { id: "abc", createdAt: "2026-12-05T00:00:00Z", members, tasks: [], activities: [], evaluations: [],

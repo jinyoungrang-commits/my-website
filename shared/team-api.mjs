@@ -28,6 +28,12 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       fail("올바른 날짜를 입력해 주세요.");
     return value;
   };
+  const evaluationTime = (value) => {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))
+      fail("평가 일정의 날짜와 시간을 입력해 주세요.");
+    date(value.slice(0, 10));
+    return new Date(value + ":00+09:00").toISOString();
+  };
   const save = store?.save ?? ((team) =>
     db
       .prepare(
@@ -89,6 +95,11 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     const leader = auth.kind === "leader";
     delete result.recoveryHash;
     if (store) {
+      const now = Date.now();
+      result.evaluationOpen = Boolean(team.finalizedAt) &&
+        !(now >= Date.parse(team.evaluationSchedule?.deadlineAt));
+      result.evaluationReleased = Boolean(team.finalizedAt) &&
+        now >= Date.parse(team.evaluationSchedule?.releaseAt);
       if (leader) {
         result.inviteExpiresAt ||= new Date(Date.parse(team.createdAt) + inviteLifetime).toISOString();
         result.professorRequests = Object.entries(team.professorRequests || {})
@@ -106,6 +117,12 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       result.evaluations = result.evaluations
         .filter((evaluation) => evaluation.authorId === auth.member_id)
         .map(({ authorId, authorName, ...evaluation }) => evaluation);
+      if (result.evaluationReleased) {
+        result.receivedEvaluations = team.evaluations
+          .filter(({ targetId, createdAt }) => targetId === auth.member_id && createdAt >= team.finalizedAt)
+          .map(({ scores, comment }) => ({ scores, comment }))
+          .sort((a, b) => a.scores.join().localeCompare(b.scores.join()) || a.comment.localeCompare(b.comment));
+      }
     }
     result.viewer = { memberId: auth.member_id, kind: auth.kind };
     return result;
@@ -237,6 +254,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         return { pending: true, verification };
       }
       if (prior) fail("교수님용 초대 링크에서 열람을 요청해 주세요.", 403);
+      if (store && team.finalizedAt) fail("마무리가 확정된 팀방은 새 팀원이 참여할 수 없어요.", 409);
       let memberId = null;
       if (!professor) {
         if (input.consent !== true) fail("저장·공유 동의가 필요해요.");
@@ -285,6 +303,23 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     if (req.method === "GET" && !action) return view(team, auth, accountId);
     if (req.method !== "POST" || !action)
       fail("지원하지 않는 요청이에요.", 405);
+    if (store && action === "evaluationschedule") {
+      if (auth.kind !== "professor" || team.professorRequests?.[accountId]?.status !== "approved")
+        fail("열람 권한을 받은 교수님만 평가 일정을 설정할 수 있어요.", 403);
+      if (!team.finalizedAt) fail("프로젝트 마무리가 확정된 뒤에 평가 일정을 설정할 수 있어요.", 409);
+      const now = Date.now();
+      if (now >= Date.parse(team.evaluationSchedule?.releaseAt))
+        fail("학생에게 결과가 공개된 뒤에는 평가 일정을 변경할 수 없어요.", 409);
+      const deadlineAt = evaluationTime(input.deadlineAt);
+      const releaseAt = evaluationTime(input.releaseAt);
+      if (deadlineAt !== team.evaluationSchedule?.deadlineAt && Date.parse(deadlineAt) <= now)
+        fail("평가 마감은 현재보다 뒤로 설정해 주세요.");
+      if (releaseAt < deadlineAt)
+        fail("결과 공개는 평가 마감과 같거나 그 이후로 설정해 주세요.");
+      team.evaluationSchedule = { deadlineAt, releaseAt };
+      await save(team);
+      return view(team, auth, accountId);
+    }
     if (store && action === "feedback") {
       const professor = team.professorRequests?.[accountId];
       if (auth.kind !== "professor" || professor?.status !== "approved")
@@ -302,6 +337,8 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       return view(team, auth, accountId);
     }
     if (auth.kind === "professor") fail("교수님은 열람만 할 수 있어요.", 403);
+    if (store && team.finalizedAt && !["evaluation", "professor", "invites", "recovery", "finalize"].includes(action))
+      fail("마무리를 확정한 팀방의 기록은 수정할 수 없어요.", 409);
     const me = team.members.find((m) => m.id === auth.member_id);
     if (store && action === "removemember") {
       if (auth.kind !== "leader") fail("팀장만 팀원을 내보낼 수 있어요.", 403);
@@ -367,6 +404,11 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         loads[member.id]++;
       });
       team.assigned = true;
+    } else if (store && action === "finalize") {
+      if (auth.kind !== "leader") fail("팀장만 프로젝트 마무리를 확정할 수 있어요.", 403);
+      if (team.finalizedAt) return view(team, auth, accountId);
+      if (!team.finish) fail("최종 결과물과 팀 회고를 먼저 저장해 주세요.", 409);
+      team.finalizedAt = new Date().toISOString();
     } else if (store && action === "finish") {
       if (auth.kind !== "leader") fail("팀장만 마무리 내용을 저장할 수 있어요.", 403);
       const activityId = text(input.activityId || "", "결과물", 40, true);
@@ -506,6 +548,9 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       team.deadline = date(input.deadline);
       team.meeting = input.meeting ? date(input.meeting) : "";
     } else if (action === "evaluation") {
+      if (store && !team.finalizedAt) fail("프로젝트 마무리가 확정되면 평가할 수 있어요.", 409);
+      if (store && Date.now() >= Date.parse(team.evaluationSchedule?.deadlineAt))
+        fail("상호 평가 제출이 마감됐어요.", 409);
       const target = team.members.find(
         (m) => m.id === input.targetId && m.id !== me.id,
       );

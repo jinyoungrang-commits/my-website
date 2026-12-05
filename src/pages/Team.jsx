@@ -102,6 +102,7 @@ export function Team() {
     busy,
     changeTab: (value) => setParams({ tab: value }),
   };
+  const recordView = team?.finalizedAt ? { ...shared, readonly: true, leader: false } : shared;
   return (
     <>
       <Header />
@@ -170,9 +171,10 @@ export function Team() {
         )}
         {team && (
           <div className="tab-content" key={`${teamId}-${tab}`}>
-            {tab === "today" && (IS_HOSTED ? <TodayDashboard {...shared} /> : <Today {...shared} />)}
-            {tab === "activity" && <Activity {...shared} />}
-            {tab === "members" && <Members {...shared} />}
+            {team.finalizedAt && <p className="readonly-banner">프로젝트 마무리가 확정되어 팀 기록을 수정할 수 없어요.</p>}
+            {tab === "today" && (IS_HOSTED ? <TodayDashboard {...recordView} /> : <Today {...shared} />)}
+            {tab === "activity" && <Activity {...recordView} />}
+            {tab === "members" && <Members {...recordView} />}
             {tab === "reviews" && <Reviews {...shared} />}
             {tab === "feedback" && <ProfessorFeedback {...shared} />}
             {tab === "finish" && <ProjectFinish {...shared} />}
@@ -280,7 +282,7 @@ function ResultDownload({ team, activity }) {
   </button>;
 }
 
-function ProjectFinish({ team, me, leader, readonly, mutate, busy }) {
+function ProjectFinish({ team, me, leader, readonly, mutate, busy, changeTab }) {
   const project = team.finish;
   const files = team.activities.filter((item) => item.attachment);
   const result = files.find((item) => item.id === project?.activityId);
@@ -295,7 +297,7 @@ function ProjectFinish({ team, me, leader, readonly, mutate, busy }) {
           <h2>팀 회고</h2>
           <p className="activity-content">{project.reflection}</p>
         </> : <p className="muted">아직 최종 결과물과 회고가 등록되지 않았어요.</p>}
-        {leader && <details className="disclosure">
+        {leader && !team.finalizedAt && <details className="disclosure">
           <summary>{project ? "마무리 내용 수정" : "최종 결과물과 회고 등록"}</summary>
           <form className="stack-form" key={project?.updatedAt} onSubmit={async (event) => {
             event.preventDefault();
@@ -314,6 +316,11 @@ function ProjectFinish({ team, me, leader, readonly, mutate, busy }) {
             <button className="button lime" disabled={busy}>마무리 내용 저장</button>
           </form>
         </details>}
+        {leader && project && !team.finalizedAt && <button type="button" className="button outline" disabled={busy}
+          onClick={async () => {
+            if (!window.confirm("마무리를 확정하면 할 일, 활동 기록, 회고를 수정할 수 없고 상호 평가가 시작돼요. 확정할까요?")) return;
+            if (await mutate("finalize", {}, "프로젝트를 확정하고 상호 평가를 열었어요.")) changeTab("reviews");
+          }}>마무리 확정하기</button>}
       </section>
       {IS_HOSTED && <section className="card stack-form">
         <h2>팀원별 회고</h2>
@@ -321,7 +328,7 @@ function ProjectFinish({ team, me, leader, readonly, mutate, busy }) {
           <h3>{member.name}</h3>
           <p className="activity-content">{team.reflections?.[member.id]?.text || "아직 회고가 없어요."}</p>
         </article>)}
-        {!readonly && me && <form className="stack-form" onSubmit={async (event) => {
+        {!readonly && !team.finalizedAt && me && <form className="stack-form" onSubmit={async (event) => {
           event.preventDefault();
           await mutate("reflection", Object.fromEntries(new FormData(event.currentTarget)), "내 회고를 저장했어요.");
         }}>
@@ -1397,6 +1404,38 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
     </>
   );
 }
+const evaluationDateFormat = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short",
+});
+
+function evaluationInputDate(iso) {
+  return iso ? new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0, 16) : "";
+}
+
+function EvaluationSchedule({ team, readonly, mutate, busy }) {
+  const schedule = team.evaluationSchedule;
+  return <section className="card stack-form">
+    <h2>평가 일정</h2>
+    {!team.finalizedAt ? <p>프로젝트 마무리가 확정되면 상호 평가가 시작돼요.</p> : <>
+      {schedule ? <dl>
+        <dt>평가 마감</dt><dd>{evaluationDateFormat.format(new Date(schedule.deadlineAt))}</dd>
+        <dt>결과 공개</dt><dd>{evaluationDateFormat.format(new Date(schedule.releaseAt))}</dd>
+      </dl> : <p>교수님이 평가 마감과 결과 공개 일시를 정할 수 있어요.</p>}
+      {readonly && !team.evaluationReleased && <form className="stack-form" key={schedule?.deadlineAt + "|" + schedule?.releaseAt}
+        onSubmit={(event) => {
+          event.preventDefault();
+          mutate("evaluationschedule", Object.fromEntries(new FormData(event.currentTarget)), "평가 일정을 저장했어요.");
+        }}>
+        <Field label="평가 마감 (한국 시간)"><input name="deadlineAt" type="datetime-local"
+          required defaultValue={evaluationInputDate(schedule?.deadlineAt)} /></Field>
+        <Field label="학생에게 익명 결과 공개 (한국 시간)"><input name="releaseAt" type="datetime-local"
+          required defaultValue={evaluationInputDate(schedule?.releaseAt)} /></Field>
+        <button className="button outline" disabled={busy}>평가 일정 저장</button>
+      </form>}
+    </>}
+  </section>;
+}
+
 function Reviews({ team, me, readonly, mutate, busy }) {
   const targets = team.members.filter((m) => m.id !== me?.id);
   const [targetId, setTargetId] = useState(targets[0]?.id || "");
@@ -1424,7 +1463,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
         <p className="helper review-description">
           {readonly
             ? "팀 전체의 평가를 학점 산정에 참고할 수 있어요."
-            : "내가 작성한 평가는 나와 이 팀방의 열람 권한을 받은 교수님이 볼 수 있어요."}
+            : "교수님은 작성자를 확인할 수 있어요. 공개일이 되면 평가를 받은 팀원도 이름 없이 점수와 의견을 볼 수 있어요."}
         </p>
         {!team.evaluations.length ? (
           <Empty icon={Users} title="아직 작성된 평가가 없어요." />
@@ -1455,8 +1494,22 @@ function Reviews({ team, me, readonly, mutate, busy }) {
             ))}
           </div>
         )}
+        {team.receivedEvaluations && <>
+          <h2>내가 받은 평가</h2>
+          {!team.receivedEvaluations.length && <p>공개된 평가가 없어요.</p>}
+          {team.receivedEvaluations.map(({ scores, comment }, index) => <article className="evaluation" key={index}>
+            <div className="score-summary">
+              {["참여도", "책임감", "소통"].map((label, scoreIndex) => <span key={label}>
+                {label} <strong>{scores[scoreIndex]}</strong>
+              </span>)}
+            </div>
+            {comment && <p className="activity-content">{comment}</p>}
+          </article>)}
+        </>}
       </section>
-      {!readonly && (
+      <div className="stack-form">
+      {IS_HOSTED && <EvaluationSchedule {...{ team, readonly, mutate, busy }} />}
+      {!readonly && (!IS_HOSTED || team.evaluationOpen) && (
         <section className="card">
           <h2>동료의 기여 돌아보기</h2>
           {!targets.length ? (
@@ -1504,7 +1557,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
                 <textarea
                   name="comment"
                   maxLength={2000}
-                  placeholder="동료의 기여와 다음에 함께 개선할 점을 적어 주세요."
+                  placeholder="동료의 기여와 개선할 점을 적어 주세요. 이름이나 개인 정보는 적지 마세요."
                 />
               </Field>
               <button className="button lime" disabled={busy}>
@@ -1517,6 +1570,8 @@ function Reviews({ team, me, readonly, mutate, busy }) {
           )}
         </section>
       )}
+      {!readonly && team.finalizedAt && !team.evaluationOpen && <p>상호 평가 제출이 마감됐어요.</p>}
+      </div>
     </div>
   );
 }
