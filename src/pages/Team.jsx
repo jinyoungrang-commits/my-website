@@ -24,7 +24,7 @@ const tabs = [
   ["activity", "활동 기록"],
   ["members", "팀원과 역할"],
   ["reviews", "상호 평가"],
-  ...(IS_HOSTED ? [["feedback", "교수님 피드백"]] : []),
+  ...(IS_HOSTED ? [["feedback", "교수님 피드백"], ["finish", "프로젝트 마무리"]] : []),
   ["invite", "초대"],
 ];
 export function Team() {
@@ -156,6 +156,7 @@ export function Team() {
             {tab === "members" && <Members {...shared} />}
             {tab === "reviews" && <Reviews {...shared} />}
             {tab === "feedback" && <ProfessorFeedback {...shared} />}
+            {tab === "finish" && <ProjectFinish {...shared} />}
             {tab === "invite" &&
               (leader ? (
                 <Invites {...shared} />
@@ -245,6 +246,128 @@ function Guide() {
   );
 }
 
+function ResultDownload({ team, activity }) {
+  const { notify } = useUI();
+  const [downloading, setDownloading] = useState(false);
+  if (!activity?.attachment) return null;
+  async function download() {
+    setDownloading(true);
+    try { await downloadAttachment(team.id, activity.id, activity.attachment.name); }
+    catch (error) { notify(error.message); }
+    finally { setDownloading(false); }
+  }
+  return <button type="button" className="button small outline" onClick={download} disabled={downloading}>
+    {downloading ? "내려받는 중…" : activity.attachment.name}
+  </button>;
+}
+
+function ProjectFinish({ team, leader, mutate, busy }) {
+  const project = team.finish;
+  const files = team.activities.filter((item) => item.attachment);
+  const result = files.find((item) => item.id === project?.activityId);
+  return (
+    <div className="team-narrow">
+      <section className="card stack-form">
+        <h1>프로젝트 마무리</h1>
+        {project ? <>
+          <h2>최종 결과물</h2>
+          <ResultDownload team={team} activity={result} />
+          {project.link && <a className="underlined" href={project.link} target="_blank" rel="noreferrer">결과물 링크 열기</a>}
+          <h2>팀 회고</h2>
+          <p className="activity-content">{project.reflection}</p>
+        </> : <p className="muted">아직 최종 결과물과 회고가 등록되지 않았어요.</p>}
+        {leader && <details className="disclosure">
+          <summary>{project ? "마무리 내용 수정" : "최종 결과물과 회고 등록"}</summary>
+          <form className="stack-form" key={project?.updatedAt} onSubmit={async (event) => {
+            event.preventDefault();
+            await mutate("finish", Object.fromEntries(new FormData(event.currentTarget)), "마무리 내용을 저장했어요.");
+          }}>
+            <Field label="팀방에 올린 파일 또는 결과물 링크">
+              <select name="activityId" defaultValue={project?.activityId || ""}>
+                <option value="">파일 선택 안 함</option>
+                {files.map((item) => <option key={item.id} value={item.id}>{item.attachment.name} · {item.title}</option>)}
+              </select>
+            </Field>
+            <Field label="결과물 링크"><input name="link" type="url" maxLength={2000} defaultValue={project?.link} /></Field>
+            <Field label="팀 회고" hint="잘된 점과 다음에 바꿀 점을 남겨 주세요.">
+              <textarea name="reflection" maxLength={4000} required defaultValue={project?.reflection} />
+            </Field>
+            <button className="button lime" disabled={busy}>마무리 내용 저장</button>
+          </form>
+        </details>}
+      </section>
+      <section className="card stack-form">
+        <h2>팀원과 역할</h2>
+        <ul>{team.members.map((member) => <li key={member.id}>{member.name} · {member.role}</li>)}</ul>
+        <h2>활동 기록</h2>
+        {team.activities.length ? team.activities.map((item) => <article className="notice" key={item.id}>
+          <strong>{item.title}</strong> · {item.authorName}
+          <p className="activity-content">{item.content}</p>
+          <ResultDownload team={team} activity={item} />
+          {item.link && <a className="underlined" href={item.link} target="_blank" rel="noreferrer">자료 링크 열기</a>}
+        </article>) : <p className="muted">등록된 활동 기록이 없어요.</p>}
+      </section>
+    </div>
+  );
+}
+
+function TeamNext({ team, myTasks, leader, readonly, me, busy, mutate, changeTab }) {
+  const cutoff = Date.now() - 7 * 86400000;
+  const due = myTasks.filter((task) => task.status !== "done" && daysUntil(task.date) <= 3);
+  const recent = readonly ? [] : myTasks.filter((task) => task.status !== "done" && Date.parse(task.assignedAt) > cutoff);
+  const feedback = (team.feedback ?? []).filter((item) => Date.parse(item.createdAt) > cutoff).at(-1);
+  const reviews = leader ? team.tasks.filter((task) => task.review?.status === "pending") : [];
+  return (
+    <section className="card stack-form team-next">
+      <h2>{readonly ? "팀 진행 요약" : "다음에 할 일"}</h2>
+      {due.length > 0 && <div>
+        <strong>가까운 마감</strong>
+        <ul>{due.slice(0, 5).map((task) => (
+          <li key={task.id} className={daysUntil(task.date) < 0 ? "deadline-alert" : ""}>
+            {daysUntil(task.date) < 0 && <span aria-hidden="true">⏰ </span>}{task.title} · {task.date}
+            {daysUntil(task.date) < 0 ? " (마감 지남)" : daysUntil(task.date) === 0 ? " (오늘 마감)" : ""}
+          </li>
+        ))}</ul>
+      </div>}
+      {recent.length > 0 && <p>최근 7일 배정 · {recent.slice(0, 3).map((task) => task.title).join(", ")}
+        {recent.length > 3 && ` 외 ${recent.length - 3}건`}</p>}
+      {feedback && <div>
+        <strong>최근 교수님 피드백</strong>
+        <p className="activity-content">{feedback.content.slice(0, 180)}{feedback.content.length > 180 ? "…" : ""}</p>
+        <button className="underlined" onClick={() => changeTab("feedback")}>피드백 전체 보기</button>
+      </div>}
+      {reviews.map((task) => <ReviewRequest key={task.id} {...{ task, team, busy, mutate }} />)}
+      {!due.length && !recent.length && !feedback && !reviews.length && (
+        <p className="muted">{!readonly && !team.assigned && !me?.preferences.length
+          ? "하고 싶은 역할을 골라 팀에 알려 주세요."
+          : "가까운 마감이나 새로 확인할 기록이 없어요."}</p>
+      )}
+    </section>
+  );
+}
+
+function ReviewRequest({ task, team, busy, mutate }) {
+  const activity = team.activities.find((item) => item.id === task.review.activityId);
+  return <details className="disclosure">
+    <summary>검토 요청 · {task.title}</summary>
+    <p className="activity-content">{activity?.content}</p>
+    <ResultDownload team={team} activity={activity} />
+    <form className="stack-form" onSubmit={(event) => {
+      event.preventDefault();
+      const values = Object.fromEntries(new FormData(event.currentTarget, event.nativeEvent.submitter));
+      mutate("taskreview", { id: task.id, ...values }, values.status === "approved" ? "✨ 검토 완료!" : "수정을 요청했어요.");
+    }}>
+      <Field label="검토 의견" hint="수정을 요청할 때는 의견을 입력해 주세요.">
+        <textarea name="note" maxLength={2000} />
+      </Field>
+      <div className="action-row">
+        <button className="button small lime" disabled={busy} name="status" value="approved">검토 완료</button>
+        <button className="button small outline" disabled={busy} name="status" value="changes">수정 요청</button>
+      </div>
+    </form>
+  </details>;
+}
+
 function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
   const [selected, setSelected] = useState(me?.preferences || []);
   const [addOpen, setAddOpen] = useState(false);
@@ -285,6 +408,7 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
           </span>
         )}
       </h1>
+      {IS_HOSTED && <TeamNext {...{ team, myTasks, leader, readonly, me, busy, mutate, changeTab }} />}
       {!team.assigned && !readonly ? (
         <>
           <section className="card onboarding-invite">
@@ -430,6 +554,7 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
                 {myTasks.map((task) => (
                   <TaskRow
                     key={task.id}
+                    team={team}
                     task={task}
                     readonly={readonly}
                     busy={busy}
@@ -545,11 +670,14 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
     </div>
   );
 }
-function TaskRow({ task, readonly, busy, mutate }) {
+function TaskRow({ task, team, readonly, busy, mutate }) {
   const remaining = daysUntil(task.date);
   const done = task.status === "done";
+  const review = task.review;
+  const awaitingReview = ["pending", "changes"].includes(review?.status);
+  const attachment = team.activities.find((item) => item.id === review?.activityId);
   return (
-    <article className={`task-row ${done ? "completed" : ""}`}>
+    <article className={`task-row ${done ? "completed" : ""} ${!done && remaining < 0 ? "task-overdue" : ""}`}>
       <div>
         <span
           className={`task-date ${remaining < 0 && !done ? "overdue" : ""}`}
@@ -563,20 +691,46 @@ function TaskRow({ task, readonly, busy, mutate }) {
                 : `${Math.abs(remaining)}일 지남`}
         </span>
         <h3>{task.title}</h3>
+        {IS_HOSTED && review && <p>
+          {review.status === "pending" ? "검토 대기 중" : review.status === "changes" ? "수정 요청됨" : "검토 완료"}
+          {review.note && <> · {review.note}</>}
+        </p>}
+        {IS_HOSTED && <ResultDownload team={team} activity={attachment} />}
+        {IS_HOSTED && !readonly && !done && review?.status !== "pending" && (
+          <details className="disclosure">
+            <summary>{review?.status === "changes" ? "수정한 결과물 다시 제출" : "결과물 첨부 · 검토 요청"}</summary>
+            <form className="stack-form" onSubmit={async (event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const fields = new FormData(form);
+              fields.set("taskId", task.id);
+              fields.set("title", task.title);
+              if (await mutate("activity", fields, "결과물을 올리고 팀장에게 검토를 요청했어요.")) form.reset();
+            }}>
+              <Field label="결과물 파일" hint="최대 5MB">
+                <input name="file" type="file" required accept=".pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.txt,.csv" />
+              </Field>
+              <Field label="검토받고 싶은 내용">
+                <textarea name="content" required maxLength={10000} rows={2} />
+              </Field>
+              <button className="button small lime" disabled={busy}>검토 요청</button>
+            </form>
+          </details>
+        )}
       </div>
       <div className="task-actions">
         {!readonly && (
           <>
             <button
               className={`button ${done ? "outline" : "lime"}`}
-              disabled={busy}
+              disabled={busy || awaitingReview}
               onClick={() =>
                 mutate(
                   "task",
                   { id: task.id, status: done ? "todo" : "done" },
                   done
                     ? "할 일을 다시 열었어요."
-                    : "할 일을 완료했어요. 수고하셨어요!",
+                    : "✨ 할 일을 완료했어요. 수고하셨어요!",
                 )
               }
             >

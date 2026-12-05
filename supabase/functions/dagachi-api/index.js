@@ -361,7 +361,9 @@ Deno.serve(async (req) => {
       });
       if (!uploaded.ok) fail("파일을 올리지 못했어요. 잠시 후 다시 시도해 주세요.", 502);
       try {
-        const result = await api(req, path, { title: form.get("title"), content: form.get("content") }, uid, attachment);
+        const result = await api(req, path, {
+          title: form.get("title"), content: form.get("content"), taskId: form.get("taskId"),
+        }, uid, attachment);
         return new Response(JSON.stringify(result), { headers });
       } catch (error) {
         if (error.status >= 400 && error.status < 500) {

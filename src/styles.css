@@ -1218,6 +1218,24 @@ input[type="checkbox"]:disabled {
   text-decoration: line-through;
   color: var(--muted);
 }
+.task-overdue {
+  border-inline-start: 3px solid #ad4f25;
+  padding-inline-start: 12px;
+}
+.deadline-alert {
+  color: #93431f;
+  font-weight: 700;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .deadline-alert span {
+    display: inline-block;
+    animation: deadline-nudge 520ms ease-out 2;
+  }
+}
+@keyframes deadline-nudge {
+  25% { transform: rotate(-13deg); }
+  75% { transform: rotate(13deg); }
+}
 .task-actions {
   display: flex;
   flex-direction: column;

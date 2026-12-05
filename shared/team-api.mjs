@@ -361,10 +361,35 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         );
         const pool = preferred.length ? preferred : team.members;
         const member = [...pool].sort((a, b) => loads[a.id] - loads[b.id])[0];
+        if (task.assigneeId !== member.id) task.assignedAt = new Date().toISOString();
         task.assigneeId = member.id;
         loads[member.id]++;
       });
       team.assigned = true;
+    } else if (store && action === "finish") {
+      if (auth.kind !== "leader") fail("팀장만 마무리 내용을 저장할 수 있어요.", 403);
+      const activityId = text(input.activityId || "", "결과물", 40, true);
+      const link = text(input.link || "", "최종 결과물 링크", 2000, true);
+      if (activityId && !team.activities.some((item) => item.id === activityId && item.attachment))
+        fail("팀방에 첨부된 결과물을 선택해 주세요.");
+      if (link && !URL.canParse(link)) fail("올바른 결과물 링크를 입력해 주세요.");
+      if (link && !["http:", "https:"].includes(new URL(link).protocol))
+        fail("http 또는 https 링크를 입력해 주세요.");
+      if (!activityId && !link) fail("최종 결과물 파일이나 링크를 추가해 주세요.");
+      team.finish = {
+        activityId, link, reflection: text(input.reflection, "팀 회고", 4000),
+        updatedAt: new Date().toISOString(),
+      };
+    } else if (store && action === "taskreview") {
+      if (auth.kind !== "leader") fail("팀장만 검토 결과를 남길 수 있어요.", 403);
+      const task = team.tasks.find((item) => item.id === input.id);
+      if (!task || task.review?.status !== "pending") fail("검토를 요청한 할 일을 선택해 주세요.", 409);
+      if (!["approved", "changes"].includes(input.status)) fail("검토 결과를 선택해 주세요.");
+      task.review = {
+        ...task.review, status: input.status,
+        note: text(input.note || "", "검토 의견", 2000, input.status === "approved"),
+      };
+      task.status = input.status === "approved" ? "done" : "doing";
     } else if (action === "task") {
       if (input.id) {
         const task = team.tasks.find((t) => t.id === input.id);
@@ -372,6 +397,8 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         if (auth.kind !== "leader" && task.assigneeId !== me.id)
           fail("내 할 일만 변경할 수 있어요.", 403);
         if (input.status) {
+          if (store && input.status === "done" && ["pending", "changes"].includes(task.review?.status))
+            fail("결과물 검토를 먼저 마쳐 주세요.", 409);
           if (!["todo", "doing", "done"].includes(input.status))
             fail("올바른 상태를 선택해 주세요.");
           task.status = input.status;
@@ -382,6 +409,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         if (input.assigneeId !== undefined && auth.kind === "leader") {
           if (input.assigneeId !== task.assigneeId && !team.members.some((m) => m.id === input.assigneeId))
             fail("담당자를 확인해 주세요.");
+          if (task.assigneeId !== input.assigneeId) task.assignedAt = new Date().toISOString();
           task.assigneeId = input.assigneeId;
         }
         if (task.status !== "done" && team.formerMembers?.some((member) => member.id === task.assigneeId))
@@ -400,10 +428,21 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
           date: date(input.date),
           category: "직접 추가",
           assigneeId,
+          assignedAt: new Date().toISOString(),
           status: "todo",
         });
       }
     } else if (action === "activity") {
+      const resultTask = store && input.taskId
+        ? team.tasks.find((item) => item.id === input.taskId)
+        : null;
+      if (store && input.taskId) {
+        if (!resultTask) fail("할 일을 찾을 수 없어요.", 404);
+        if (auth.kind !== "leader" && resultTask.assigneeId !== me.id)
+          fail("내가 맡은 할 일에만 결과물을 올릴 수 있어요.", 403);
+        if (!attachment) fail("검토받을 파일을 첨부해 주세요.");
+        if (resultTask.status === "done") fail("완료된 할 일은 다시 연 뒤 제출해 주세요.", 409);
+      }
       const link = text(input.link || "", "자료 링크", 2000, true);
       if (link) {
         try {
@@ -414,16 +453,22 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
           fail("올바른 자료 링크를 입력해 주세요.");
         }
       }
+      const activityId = id();
       team.activities.unshift({
-        id: id(),
+        id: activityId,
         authorId: me.id,
         authorName: me.name,
         title: text(input.title, "활동 제목", 150),
         content: text(input.content, "활동 내용", 10000),
         link,
         ...(attachment ? { attachment } : {}),
+        ...(resultTask ? { taskId: resultTask.id } : {}),
         createdAt: new Date().toISOString(),
       });
+      if (resultTask) {
+        resultTask.review = { status: "pending", activityId, requestedAt: new Date().toISOString() };
+        resultTask.status = "doing";
+      }
     } else if (action === "profile") {
       me.name = text(input.name, "이름", 40);
       me.role = text(input.role, "역할", 100);
