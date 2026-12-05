@@ -174,9 +174,8 @@ test("캡처의 화면 흐름: 소개 → 예시 플랜 → 팀방 → 기록·�
   await expect(
     professorPage.getByRole("button", { name: "완료하기", exact: true }),
   ).toHaveCount(0);
-  await expect(
-    professorPage.getByRole("button", { name: "상호 평가", exact: true }),
-  ).toHaveCount(0);
+  await professorPage.getByRole("button", { name: "상호 평가", exact: true }).click();
+  await expect(professorPage.locator(".evaluation")).toContainText("작성자 · 이하늘");
   await professorPage
     .getByRole("button", { name: "활동 기록", exact: true })
     .click();

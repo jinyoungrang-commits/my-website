@@ -241,7 +241,9 @@ test("팀방 협업·권한·서버 재시작 검증", async (t) => {
         await api(`/teams/${room}`, undefined, professorCookie)
       ).data;
       assert.deepEqual(leaderView.evaluations, []);
-      assert.deepEqual(professorView.evaluations, []);
+      assert.equal(professorView.evaluations.length, 1);
+      assert.equal(professorView.evaluations[0].authorName, "이하늘");
+      assert.equal(professorView.evaluations[0].comment, "성실하게 참여했어요.");
       const authorView = (await api(`/teams/${room}`, undefined, memberCookie)).data;
       assert.equal(authorView.evaluations.length, 1);
       assert.equal(authorView.evaluations[0].comment, "성실하게 참여했어요.");

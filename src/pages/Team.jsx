@@ -30,7 +30,7 @@ const tabs = [
 export function Team() {
   const { teamId } = useParams();
   const [params, setParams] = useSearchParams();
-  const requestedTab = tabs.some((t) => t[0] === params.get("tab"))
+  const tab = tabs.some((t) => t[0] === params.get("tab"))
     ? params.get("tab")
     : "today";
   const [team, setTeam] = useState(null);
@@ -89,8 +89,7 @@ export function Team() {
   const me = team?.members.find((m) => m.id === team.viewer.memberId);
   const readonly = team?.viewer.kind === "professor";
   const leader = team?.viewer.kind === "leader";
-  const tab = readonly && requestedTab === "reviews" ? "today" : requestedTab;
-  const visibleTabs = tabs.filter(([key]) => !readonly || (key !== "reviews" && key !== "invite"));
+  const visibleTabs = tabs.filter(([key]) => !readonly || key !== "invite");
   const primaryTabs = IS_HOSTED ? visibleTabs.slice(0, 3) : visibleTabs;
   const moreTabs = IS_HOSTED ? visibleTabs.slice(3).filter(([key]) => key !== "invite" || leader) : [];
   const selectedMore = moreTabs.find(([key]) => key === tab)?.[1];
@@ -152,7 +151,7 @@ export function Team() {
         </nav>
         {readonly && (
           <p className="readonly-banner">
-            교수님으로 참여 중이에요. 팀의 진행 상황을 확인할 수 있어요.
+            교수님으로 참여 중이에요. 팀의 진행 상황과 상호 평가를 확인할 수 있어요.
             {IS_HOSTED && " 교수님 피드백 탭에서 팀에 의견을 남길 수 있어요."}
           </p>
         )}
@@ -1372,9 +1371,11 @@ function Reviews({ team, me, readonly, mutate, busy }) {
   return (
     <div className="two-columns review-layout">
       <section className="card review-results">
-        <h2>내가 작성한 평가</h2>
+        <h2>{readonly ? "상호 평가 결과" : "내가 작성한 평가"}</h2>
         <p className="helper review-description">
-          작성한 평가는 본인만 볼 수 있어요.
+          {readonly
+            ? "팀 전체의 평가를 학점 산정에 참고할 수 있어요."
+            : "내가 작성한 평가는 나와 이 팀방의 열람 권한을 받은 교수님이 볼 수 있어요."}
         </p>
         {!team.evaluations.length ? (
           <Empty icon={Users} title="아직 작성된 평가가 없어요." />
@@ -1390,6 +1391,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
                   </small>
                 </h3>
                 <p className="helper">
+                  {readonly && `작성자 · ${e.authorName} · `}
                   {e.createdAt.slice(0, 10)}
                 </p>
                 <div className="score-summary">
@@ -1508,7 +1510,7 @@ function Invites({ team, mutate, busy }) {
           ],
           [
             "교수님 초대",
-            IS_HOSTED ? "팀장이 승인하면 팀의 진행 상황을 열람할 수 있어요." : "팀의 진행 상황을 열람할 수 있어요.",
+            IS_HOSTED ? "팀장이 승인하면 진행 상황과 상호 평가를 열람할 수 있어요." : "진행 상황과 상호 평가를 열람할 수 있어요.",
             team.professorCode,
           ],
         ].map(([title, copy, code]) => (
