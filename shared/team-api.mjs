@@ -474,7 +474,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       me.role = text(input.role, "역할", 100);
       me.deadline = date(input.deadline);
     } else if (action === "schedule") {
-      if (auth.kind !== "leader")
+      if (!store && auth.kind !== "leader")
         fail("팀장만 팀 일정을 변경할 수 있어요.", 403);
       team.deadline = date(input.deadline);
       team.meeting = input.meeting ? date(input.meeting) : "";

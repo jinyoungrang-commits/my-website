@@ -374,6 +374,7 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
   const [filter, setFilter] = useState(readonly ? "all" : "mine");
   const [expanded, setExpanded] = useState("");
   const [addOpen, setAddOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [preferences, setPreferences] = useState(me?.preferences ?? []);
   const today = localDate();
   const end = Date.parse(today + "T12:00:00Z");
@@ -390,10 +391,17 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
     <div className="today-dashboard">
       <header className="today-project">
         <div className="today-project-name"><h1>{team.name}</h1><p>{team.topic}</p></div>
-        <div><span>최종 마감</span> <time dateTime={team.deadline}>{shortTeamDate(team.deadline)}</time>{" "}
+        <div><span>최종 제출일</span> <time dateTime={team.deadline}>{shortTeamDate(team.deadline)}</time>{" "}
           <strong className={`today-chip${deadline <= 5 ? " urgent" : ""}`}>{deadline === 0 ? "오늘" : deadline > 0 ? `D-${deadline}` : `D+${-deadline}`}</strong>
+          {!readonly && <div className="today-actions">
+            <button type="button" aria-expanded={scheduleOpen} aria-controls="today-schedule"
+              onClick={() => setScheduleOpen(!scheduleOpen)}>일정 수정</button>
+          </div>}
         </div>
       </header>
+      {!readonly && scheduleOpen && <section id="today-schedule" className="today-task-section">
+        <ScheduleForm {...{ team, busy, mutate }} onSaved={() => setScheduleOpen(false)} />
+      </section>}
       <div className="today-grid">
         <aside className="today-aside">
           <section><h2>다음 마감</h2>{due.length ? <ul>{due.map((task) => <li key={task.id}>{task.title}{taskDate(task)}</li>)}</ul>
@@ -460,9 +468,7 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
                 {leader && <button type="button" disabled={busy || !me?.preferences.length} onClick={() => mutate("assign", {}, "역할을 배정했어요.")}>역할 추천</button>}
               </div>
             </div>}
-            {leader && <><ScheduleForm {...{ team, busy, mutate }} />
-              {team.tasks.map((task) => <TaskEdit key={task.id} {...{ task, team, busy, mutate }} />)}
-            </>}
+            {leader && team.tasks.map((task) => <TaskEdit key={task.id} {...{ task, team, busy, mutate }} />)}
           </details>}
         </div>
       </div>
@@ -1012,18 +1018,19 @@ function TaskEdit({ task, team, mutate, busy }) {
   );
 }
 
-function ScheduleForm({ team, busy, mutate }) {
+function ScheduleForm({ team, busy, mutate, onSaved }) {
   async function submit(e) {
     e.preventDefault();
-    await mutate(
+    const result = await mutate(
       "schedule",
       Object.fromEntries(new FormData(e.currentTarget)),
       "일정을 저장했어요.",
     );
+    if (result) onSaved?.();
   }
   return (
     <form onSubmit={submit} className="stack-form schedule-form">
-      <Field label="프로젝트 마감">
+      <Field label="최종 제출일">
         <input
           name="deadline"
           type="date"
