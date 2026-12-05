@@ -1457,11 +1457,78 @@ function EvaluationProgress({ team }) {
             const count = submissions.get(id)?.size ?? 0;
             return <li key={id}>
               <strong>{name}</strong>
-              <span>{count === required ? "제출 완료" : count > 0 ? "일부 제출" : "미제출"} · {count}/{required}명</span>
+              <span>동료 평가 {count === required ? "제출 완료" : count > 0 ? "일부 제출" : "미제출"} · {count}/{required}명</span>
             </li>;
           })}
         </ul>
       </>}
+  </section>;
+}
+
+const evaluationCriteria = [
+  ["participation", "참여도"],
+  ["responsibility", "책임감"],
+  ["communication", "소통"],
+];
+
+function evaluationScores(data) {
+  return evaluationCriteria.map(([name]) => Number(data.get(name)));
+}
+
+function EvaluationScoreFields({ scores }) {
+  return evaluationCriteria.map(([name, label], index) => (
+    <Field label={label} key={name}>
+      <select name={name} required defaultValue={scores?.[index] ?? ""}>
+        <option value="" disabled>점수 선택</option>
+        {[1, 2, 3, 4, 5].map((score) => (
+          <option key={score} value={score}>
+            {score}점{score === 1 ? " · 보완 필요" : score === 5 ? " · 매우 좋음" : ""}
+          </option>
+        ))}
+      </select>
+    </Field>
+  ));
+}
+
+function SelfAssessments({ team, readonly, mutate, busy }) {
+  const own = team.selfAssessment;
+  if (readonly) return <section className="card stack-form">
+    <h2>팀원별 자기평가</h2>
+    {team.members.map(({ id, name }) => {
+      const assessment = team.selfAssessments?.[id];
+      return assessment ? <details className="disclosure" key={id}>
+        <summary>{name} · 제출 완료</summary>
+        <p className="score-summary">{evaluationCriteria.map(([, label], index) => (
+          <span key={label}>{label} <strong>{assessment.scores[index]}</strong></span>
+        ))}</p>
+        <p className="activity-content">{assessment.comment}</p>
+      </details> : <p key={id}>{name} · 미제출</p>;
+    })}
+  </section>;
+  return <section className="card stack-form">
+    <h2>내 기여 돌아보기</h2>
+    {team.evaluationOpen ? <>
+      <p>{own ? "자기평가를 제출했어요. 이제 동료 평가를 작성할 수 있어요." :
+        "동료 평가를 시작하기 전에 내가 맡은 일과 팀에 기여한 점을 돌아봐 주세요."}</p>
+      <form className="stack-form" onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        mutate("selfassessment", { scores: evaluationScores(data), comment: data.get("comment") },
+          own ? "자기평가를 수정했어요." : "자기평가를 제출했어요.");
+      }}>
+        <EvaluationScoreFields scores={own?.scores} />
+        <Field label="내가 기여한 점과 다음에 개선할 점">
+          <textarea name="comment" maxLength={2000} required defaultValue={own?.comment} />
+        </Field>
+        <p className="helper">자기평가는 나와 열람 권한을 받은 교수님이 볼 수 있어요.</p>
+        <button className="button lime" disabled={busy}>{own ? "자기평가 수정" : "자기평가 제출"}</button>
+      </form>
+    </> : own ? <>
+      <p className="score-summary">{evaluationCriteria.map(([, label], index) => (
+        <span key={label}>{label} <strong>{own.scores[index]}</strong></span>
+      ))}</p>
+      <p className="activity-content">{own.comment}</p>
+    </> : <p>제출한 자기평가가 없어요.</p>}
   </section>;
 }
 
@@ -1476,9 +1543,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
       "evaluation",
       {
         targetId,
-        scores: ["participation", "responsibility", "communication"].map((k) =>
-          Number(data.get(k)),
-        ),
+        scores: evaluationScores(data),
         comment: data.get("comment"),
       },
       "상호 평가를 저장했어요.",
@@ -1540,7 +1605,8 @@ function Reviews({ team, me, readonly, mutate, busy }) {
       </section>
       <div className="stack-form">
       {IS_HOSTED && <EvaluationSchedule {...{ team, readonly, mutate, busy }} />}
-      {!readonly && (!IS_HOSTED || team.evaluationOpen) && (
+      {IS_HOSTED && team.finalizedAt && <SelfAssessments {...{ team, readonly, mutate, busy }} />}
+      {!readonly && (!IS_HOSTED || (team.evaluationOpen && team.selfAssessment)) && (
         <section className="card">
           <h2>동료의 기여 돌아보기</h2>
           {!targets.length ? (
@@ -1561,29 +1627,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
                   ))}
                 </select>
               </Field>
-              {[
-                ["participation", "참여도"],
-                ["responsibility", "책임감"],
-                ["communication", "소통"],
-              ].map(([name, title]) => (
-                <Field label={title} key={name}>
-                  <select name={name} required defaultValue="">
-                    <option value="" disabled>
-                      점수 선택
-                    </option>
-                    {[1, 2, 3, 4, 5].map((n) => (
-                      <option key={n} value={n}>
-                        {n}점
-                        {n === 1
-                          ? " · 보완 필요"
-                          : n === 5
-                            ? " · 매우 좋음"
-                            : ""}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              ))}
+              <EvaluationScoreFields />
               <Field label="함께한 과정에 대한 의견 (선택)">
                 <textarea
                   name="comment"

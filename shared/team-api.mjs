@@ -114,6 +114,9 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       delete result.professorCode;
     }
     if (auth.kind !== "professor") {
+      const ownAssessment = result.selfAssessments?.[auth.member_id];
+      delete result.selfAssessments;
+      if (ownAssessment) result.selfAssessment = ownAssessment;
       result.evaluations = result.evaluations
         .filter((evaluation) => evaluation.authorId === auth.member_id)
         .map(({ authorId, authorName, ...evaluation }) => evaluation);
@@ -337,7 +340,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       return view(team, auth, accountId);
     }
     if (auth.kind === "professor") fail("교수님은 열람만 할 수 있어요.", 403);
-    if (store && team.finalizedAt && !["evaluation", "professor", "invites", "recovery", "finalize"].includes(action))
+    if (store && team.finalizedAt && !["evaluation", "selfassessment", "professor", "invites", "recovery", "finalize"].includes(action))
       fail("마무리를 확정한 팀방의 기록은 수정할 수 없어요.", 409);
     const me = team.members.find((m) => m.id === auth.member_id);
     if (store && action === "removemember") {
@@ -547,14 +550,10 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         fail("팀장만 팀 일정을 변경할 수 있어요.", 403);
       team.deadline = date(input.deadline);
       team.meeting = input.meeting ? date(input.meeting) : "";
-    } else if (action === "evaluation") {
+    } else if (action === "evaluation" || (store && action === "selfassessment")) {
       if (store && !team.finalizedAt) fail("프로젝트 마무리가 확정되면 평가할 수 있어요.", 409);
       if (store && Date.now() >= Date.parse(team.evaluationSchedule?.deadlineAt))
         fail("상호 평가 제출이 마감됐어요.", 409);
-      const target = team.members.find(
-        (m) => m.id === input.targetId && m.id !== me.id,
-      );
-      if (!target) fail("평가할 팀원을 선택해 주세요.");
       const scores = input.scores;
       if (
         !Array.isArray(scores) ||
@@ -562,6 +561,19 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         scores.some((n) => !Number.isInteger(n) || n < 1 || n > 5)
       )
         fail("각 항목을 1~5점으로 평가해 주세요.");
+      if (action === "selfassessment") {
+        const comment = text(input.comment, "내 기여에 대한 회고", 2000);
+        team.selfAssessments ||= {};
+        team.selfAssessments[me.id] = { scores, comment };
+        await save(team);
+        return view(team, auth, accountId);
+      }
+      if (store && !team.selfAssessments?.[me.id])
+        fail("동료 평가를 작성하기 전에 자기평가를 제출해 주세요.", 409);
+      const target = team.members.find(
+        (m) => m.id === input.targetId && m.id !== me.id,
+      );
+      if (!target) fail("평가할 팀원을 선택해 주세요.");
       const evaluation = {
         id: id(),
         targetId: target.id,

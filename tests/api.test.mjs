@@ -30,8 +30,10 @@ test("마무리 확정, 평가 마감 및 익명 공개에 역할과 시간을 �
   const update = (action, input, account) => api({ method: "POST" }, `/api/teams/abc/${action}`, input, account);
   const read = (account) => api({ method: "GET" }, "/api/teams/abc", {}, account);
   const evaluation = { targetId: "member", scores: [4, 5, 4], comment: "기한을 잘 맞췄어요." };
+  const self = { scores: [4, 4, 5], comment: "회의를 진행하고 자료를 정리했어요." };
   const schedule = { deadlineAt: "2026-12-06T10:00", releaseAt: "2026-12-06T11:00" };
   await assert.rejects(update("evaluation", evaluation, "leader"), { status: 409 });
+  await assert.rejects(update("selfassessment", self, "leader"), { status: 409 });
   await assert.rejects(update("finalize", {}, "leader"), { status: 409 });
   await update("finish", { link: "https://example.com/result", reflection: "회고" }, "leader");
   await assert.rejects(update("finalize", {}, "member"), { status: 403 });
@@ -42,15 +44,24 @@ test("마무리 확정, 평가 마감 및 익명 공개에 역할과 시간을 �
   await assert.rejects(update("evaluationschedule", schedule, "professorPending"), { status: 403 });
   await assert.rejects(update("evaluationschedule", { ...schedule, releaseAt: "2026-12-06T09:30" }, "professor"), { status: 400 });
   await update("evaluationschedule", schedule, "professor");
+  await assert.rejects(update("evaluation", evaluation, "leader"), { status: 409 });
+  await assert.rejects(update("selfassessment", { ...self, comment: "" }, "leader"), { status: 400 });
+  await assert.rejects(update("selfassessment", self, "professor"), { status: 403 });
+  assert.deepEqual((await update("selfassessment", { ...self, authorId: "member" }, "leader")).selfAssessment, self);
+  assert.equal((await read("member")).selfAssessment, undefined);
+  assert.equal((await read("member")).selfAssessments, undefined);
+  assert.deepEqual((await read("professor")).selfAssessments, { leader: self });
   await update("evaluation", evaluation, "leader");
   assert.equal((await read("member")).receivedEvaluations, undefined);
   assert.equal((await read("professor")).evaluations.at(-1).authorName, "leader");
   t.mock.timers.setTime(Date.parse("2026-12-06T01:00:00Z"));
   await assert.rejects(update("evaluation", evaluation, "leader"), { status: 409 });
+  await assert.rejects(update("selfassessment", self, "leader"), { status: 409 });
   assert.equal((await read("member")).receivedEvaluations, undefined);
   t.mock.timers.setTime(Date.parse("2026-12-06T02:00:00Z"));
   assert.deepEqual((await read("member")).receivedEvaluations, [{ scores: evaluation.scores, comment: evaluation.comment }]);
   assert.deepEqual((await read("other")).receivedEvaluations, []);
+  assert.equal((await read("member")).selfAssessments, undefined);
   await assert.rejects(update("evaluationschedule", schedule, "professor"), { status: 409 });
 });
 test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한다", async () => {
