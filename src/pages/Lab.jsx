@@ -110,7 +110,7 @@ export function Lab() {
           </section>
         )}
         {mine && <details className="disclosure">
-          <summary>게스트 팀장 권한 복구</summary>
+          <summary>팀장 권한 복구</summary>
           <form className="stack-form" onSubmit={async (event) => {
             event.preventDefault();
             const values = Object.fromEntries(new FormData(event.currentTarget));

@@ -1405,7 +1405,7 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
   return (
     <>
       <section className="card members-card">
-        <h2>각자의 역할, 함께의 목표</h2>
+        <h2>각자의 역할, 함께하는 목표</h2>
         <div className="members-grid">
           {team.members.map((member) => (
             <article className="card member-card" key={member.id}>
@@ -1764,7 +1764,6 @@ function CopyButton({ text, children, className = "outline", icon = false }) {
   );
 }
 function Invites({ team, mutate, busy }) {
-  const { account } = useUI();
   const [recoveryCode, setRecoveryCode] = useState("");
   const expired = IS_HOSTED && Date.parse(team.inviteExpiresAt) <= Date.now();
   return (
@@ -1805,6 +1804,15 @@ function Invites({ team, mutate, busy }) {
       {IS_HOSTED && (
         <>
           <section className="card stack-form">
+            <h2>팀장 권한 복구 코드</h2>
+            <p>팀방에 다시 들어갈 수 없을 때 이 코드로 팀장 권한을 복구할 수 있어요. 새로 발급하면 이전 코드는 사용할 수 없어요.</p>
+            {recoveryCode ? <CopyButton text={recoveryCode}>복구 코드 복사</CopyButton> :
+              <button type="button" className="button small outline" disabled={busy} onClick={async () => {
+                const result = await mutate("recovery", {}, "복구 코드를 발급했어요. 본인만 볼 수 있는 곳에 보관해 주세요.");
+                if (result?.recoveryCode) setRecoveryCode(result.recoveryCode);
+              }}>복구 코드 발급</button>}
+          </section>
+          <section className="card stack-form">
             <h2>초대 관리</h2>
             <p className="muted">
               초대는 7일 동안 유효해요. 새로 발급하면 이전 코드가 만료되고, 이미 참여한 사람은 계속 이용할 수 있어요.
@@ -1815,7 +1823,7 @@ function Invites({ team, mutate, busy }) {
               새 초대 발급
             </button>
             <h3>교수님 열람 요청</h3>
-            <p className="muted">교수님에게 직접 확인 번호를 받아 일치하는 요청만 승인해 주세요.</p>
+            {team.professorRequests?.length > 0 && <p className="muted">교수님이 알려준 확인 번호와 일치하는 요청을 승인해 주세요.</p>}
             {team.professorRequests?.length ? team.professorRequests.map((request) => (
               <div className="action-row compact" key={request.account}>
                 <strong>{request.name} · {request.verification}</strong>
@@ -1828,16 +1836,10 @@ function Invites({ team, mutate, busy }) {
                 {request.status === "pending" && <button className="button small outline" disabled={busy}
                   onClick={() => mutate("professor", { account: request.account, status: "revoked" }, "열람 요청을 거절했어요.")}>거절</button>}
               </div>
-            )) : <p className="muted">아직 열람 요청이 없어요.</p>}
-            {account?.guest && <details className="disclosure">
-              <summary>게스트 팀장 복구 코드</summary>
-              <p>브라우저 기록을 잃어도 이 코드로 팀장 권한을 복구할 수 있어요. 코드는 본인만 보관해 주세요.</p>
-              {recoveryCode ? <CopyButton text={recoveryCode}>복구 코드 복사</CopyButton> :
-                <button className="button small outline" disabled={busy} onClick={async () => {
-                  const result = await mutate("recovery", {}, "복구 코드를 발급했어요.");
-                  if (result?.recoveryCode) setRecoveryCode(result.recoveryCode);
-                }}>복구 코드 발급</button>}
-            </details>}
+            )) : <div className="stack-form">
+              <p>아직 열람 요청이 없어요. 교수님이 초대 링크에서 요청을 보내면 여기에서 승인하거나 거절할 수 있어요.</p>
+              {!expired && <CopyButton text={inviteUrl(team.professorCode)}>교수님 초대 링크 복사</CopyButton>}
+            </div>}
           </section>
         </>
       )}
