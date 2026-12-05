@@ -377,14 +377,39 @@ function GuestEntry() {
   );
 }
 function AccountHome() {
-  const { account } = useUI();
-  if (account && !account.guest) return <Navigate to="/lab?view=mine" replace />;
+  const { account, setAccount } = useUI();
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [error, setError] = useState("");
+  async function logout() {
+    setLoggingOut(true);
+    setError("");
+    try {
+      const result = await request("/api/account/logout", {});
+      setAccount(result.account);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setLoggingOut(false);
+    }
+  }
   return (
     <>
       <Header />
       <main className="narrow page-main">
         <h1>내 계정</h1>
-        {account === undefined ? <p role="status">접속 상태 확인 중…</p> : (
+        {account === undefined ? <p role="status">접속 상태 확인 중…</p> : account && !account.guest ? (
+          <section className="card stack-form account-form">
+            <p><strong>{account.name}</strong> 님</p>
+            <div className="action-row">
+              <Link className="button lime" to="/lab?view=mine">내 팀방</Link>
+              <Link className="button outline" to="/account/email">복구용 이메일</Link>
+              <button className="button outline" disabled={loggingOut} onClick={logout}>
+                {loggingOut ? "로그아웃 중…" : "로그아웃"}
+              </button>
+            </div>
+            <ErrorText>{error}</ErrorText>
+          </section>
+        ) : (
           <section className="card stack-form account-form">
             <p>계정으로 로그인하면 참여한 팀방을 다른 기기에서도 열 수 있어요.</p>
             <div className="action-row">

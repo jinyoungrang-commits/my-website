@@ -1080,6 +1080,34 @@ input[type="checkbox"]:disabled {
 .team-tabs button:hover:not(.active) {
   background: #e9eddf;
 }
+.team-tabs.team-tabs-compact {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.team-more { position: relative; }
+.team-more summary {
+  cursor: pointer;
+  padding: 13px 16px;
+  color: #344823;
+  white-space: nowrap;
+}
+.team-more-options {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  right: 0;
+  display: grid;
+  min-width: max-content;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px;
+  box-shadow: 0 6px 20px #0002;
+}
+.team-more-options button { text-align: left; }
+@media (max-width: 560px) {
+  .team-more-options { right: auto; left: 0; }
+}
 .team-narrow {
   max-width: 833px;
   margin-inline: auto;

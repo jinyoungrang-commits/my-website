@@ -186,7 +186,7 @@ export function AccountRecovery({ linkEmail = false }) {
             <>
               {!codeSent ? (
                 <Field label={linkEmail && registeredEmail ? "새 복구용 이메일" : "복구용 이메일"}
-                  hint={linkEmail ? undefined : "내 팀방에 미리 등록하고 인증한 이메일 주소를 입력해 주세요."}>
+                  hint={linkEmail ? undefined : "미리 등록하고 인증한 이메일 주소를 입력해 주세요."}>
                   <input type="email" value={email} onChange={(event) => setEmail(event.target.value)}
                     required maxLength={254} autoComplete="email" />
                 </Field>
@@ -234,8 +234,8 @@ export function AccountRecovery({ linkEmail = false }) {
             </>
           )}
           {(!signupEmail || done) && (
-            <Link className="underlined" to={linkEmail ? "/lab?view=mine" : "/login"}>
-              {signupEmail ? "내 팀방으로 이동" : linkEmail ? "내 팀방으로 돌아가기" : "로그인으로 돌아가기"}
+            <Link className="underlined" to={signupEmail ? "/lab?view=mine" : linkEmail ? "/account" : "/login"}>
+              {signupEmail ? "내 팀방으로 이동" : linkEmail ? "내 계정으로 돌아가기" : "로그인으로 돌아가기"}
             </Link>
           )}
         </form>

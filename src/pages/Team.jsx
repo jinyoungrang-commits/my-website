@@ -89,6 +89,9 @@ export function Team() {
   const me = team?.members.find((m) => m.id === team.viewer.memberId);
   const readonly = team?.viewer.kind === "professor";
   const leader = team?.viewer.kind === "leader";
+  const primaryTabs = IS_HOSTED ? tabs.slice(0, 3) : tabs;
+  const moreTabs = IS_HOSTED ? tabs.slice(3).filter(([key]) => key !== "invite" || leader) : [];
+  const selectedMore = moreTabs.find(([key]) => key === tab)?.[1];
   const shared = {
     team,
     me,
@@ -116,8 +119,8 @@ export function Team() {
             <RefreshCw size={18} /> 새로고침
           </button>
         </div>
-        <nav className="team-tabs" aria-label="팀방 메뉴">
-          {tabs
+        <nav className={`team-tabs${IS_HOSTED ? " team-tabs-compact" : ""}`} aria-label="팀방 메뉴">
+          {primaryTabs
             .filter((t) => !readonly || t[0] !== "invite")
             .map(([value, label]) => (
               <button
@@ -129,6 +132,22 @@ export function Team() {
                 {label}
               </button>
             ))}
+          {moreTabs.length > 0 && (
+            <details className="team-more" key={tab}>
+              <summary>{selectedMore || "더 보기"}</summary>
+              <div className="team-more-options">
+                {moreTabs.map(([value, label]) => (
+                  <button key={value} className={tab === value ? "active" : ""}
+                    aria-current={tab === value ? "page" : undefined}
+                    onClick={(event) => {
+                      event.currentTarget.closest("details").open = false;
+                      setParams({ tab: value });
+                    }}>{label}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
         </nav>
         {readonly && (
           <p className="readonly-banner">
@@ -314,7 +333,8 @@ function ProjectFinish({ team, leader, mutate, busy }) {
 function TeamNext({ team, myTasks, leader, readonly, me, busy, mutate, changeTab }) {
   const cutoff = Date.now() - 7 * 86400000;
   const due = myTasks.filter((task) => task.status !== "done" && daysUntil(task.date) <= 3);
-  const recent = readonly ? [] : myTasks.filter((task) => task.status !== "done" && Date.parse(task.assignedAt) > cutoff);
+  const recent = readonly ? [] : myTasks.filter((task) =>
+    task.status !== "done" && Date.parse(task.assignedAt) > cutoff && !due.includes(task));
   const feedback = (team.feedback ?? []).filter((item) => Date.parse(item.createdAt) > cutoff).at(-1);
   const reviews = leader ? team.tasks.filter((task) => task.review?.status === "pending") : [];
   return (
@@ -391,13 +411,13 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
   }
   return (
     <div className="team-narrow">
-      <p className="helper">
+      {!IS_HOSTED && <p className="helper">
         {team.assigned
           ? "오늘 우리 팀"
           : team.example && !IS_HOSTED
             ? "예시 과제 플랜"
             : "새로운 팀플"}
-      </p>
+      </p>}
       <h1 className="team-title">
         {team.name}
         {team.assigned && (
@@ -1358,7 +1378,6 @@ function CopyButton({ text, children, className = "outline", icon = false }) {
   );
 }
 function Invites({ team, mutate, busy }) {
-  const [recoveryCode, setRecoveryCode] = useState("");
   const expired = IS_HOSTED && Date.parse(team.inviteExpiresAt) <= Date.now();
   return (
     <>
@@ -1420,18 +1439,6 @@ function Invites({ team, mutate, busy }) {
                 </button>
               </div>
             )) : <p className="muted">아직 열람 요청이 없어요.</p>}
-          </section>
-          <section className="card stack-form">
-            <h2>팀장 복구 코드</h2>
-            <p className="muted">새 기기에서 팀장 권한을 되찾을 때 쓰는 일회용 코드예요. 이 화면에서만 확인할 수 있으니 팀장만 안전한 곳에 보관해 주세요.</p>
-            <button className="button small outline" disabled={busy} onClick={async () => {
-              const result = await mutate("recovery", {});
-              if (result) setRecoveryCode(result.recoveryCode);
-            }}>복구 코드 발급</button>
-            {recoveryCode && <div className="stack-form">
-              <input readOnly aria-label="팀장 복구 코드" value={recoveryCode} />
-              <CopyButton text={recoveryCode}>복구 코드 복사</CopyButton>
-            </div>}
           </section>
         </>
       )}

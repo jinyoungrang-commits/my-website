@@ -218,10 +218,12 @@ function storage() {
     async rooms(accountId) {
       const rows = await rest("dagachi_memberships", {
         account_id: `eq.${accountId}`, revoked_at: "is.null",
-        select: "kind,dagachi_teams(id,name:data->>name,created:data->>createdAt)",
+        select: "kind,dagachi_teams!inner(id,name:data->>name,created:data->>createdAt,professorRequests:data->professorRequests)",
       });
-      return rows.map(({ kind, dagachi_teams: team }) => ({ ...team, kind }))
-        .sort((a, b) => b.created.localeCompare(a.created))
+      return rows.filter(({ kind, dagachi_teams: team }) =>
+        kind !== "professor" || team.professorRequests?.[accountId]?.status === "approved")
+        .map(({ kind, dagachi_teams: team }) => ({ ...team, kind }))
+        .sort((a, b) => (b.created || "").localeCompare(a.created || ""))
         .map(({ id, name, kind }) => ({ id, name, kind }));
     },
     async participate(team, auth, accountId, operation) {

@@ -14,52 +14,18 @@ import {
   Field,
   Consent,
   ErrorText,
-  useUI,
 } from "../main";
 import { request, remember, savedRooms, sampleTasks, localDate } from "../api";
 import { IS_BROWSER_DEMO, IS_HOSTED } from "../config";
 
 export function Lab() {
-  const { account, setAccount } = useUI();
   const [image, setImage] = useState(null);
   const [imageError, setImageError] = useState("");
   const [rooms, setRooms] = useState(() => IS_BROWSER_DEMO ? savedRooms() : []);
   const [roomsError, setRoomsError] = useState("");
-  const [recovering, setRecovering] = useState(false);
-  const [recoveryError, setRecoveryError] = useState("");
   const mine = IS_HOSTED;
   const [roomsLoading, setRoomsLoading] = useState(IS_HOSTED);
   const [roomsAttempt, setRoomsAttempt] = useState(0);
-  const [loggingOut, setLoggingOut] = useState(false);
-  const [logoutError, setLogoutError] = useState("");
-  const navigate = useNavigate();
-  async function logout() {
-    setLoggingOut(true);
-    setLogoutError("");
-    try {
-      const result = await request("/api/account/logout", {});
-      navigate("/account", { replace: true });
-      setAccount(result.account);
-    } catch (error) {
-      setLogoutError(error.message);
-    } finally {
-      setLoggingOut(false);
-    }
-  }
-  async function recover(event) {
-    event.preventDefault();
-    const code = new FormData(event.currentTarget).get("code");
-    setRecovering(true);
-    setRecoveryError("");
-    try {
-      const room = await request("/api/recover", { code });
-      navigate(`/lab/team/${room.id}?tab=invite`);
-    } catch (error) {
-      setRecoveryError(error.message);
-    } finally {
-      setRecovering(false);
-    }
-  }
   useEffect(() => {
     if (IS_BROWSER_DEMO) return;
     let cancelled = false;
@@ -93,11 +59,6 @@ export function Lab() {
       <main className="narrow page-main lab-home">
         {!mine && <span className="pill lime eyebrow-pill">DAGACHI LAB</span>}
         <h1>{mine ? "내 팀방" : "새 팀플을 시작해요."}</h1>
-        {mine && account && !account.guest && <div className="action-row">
-          <Link to="/account/email" className="button small outline">복구용 이메일</Link>
-          <button className="button small outline" disabled={loggingOut} onClick={logout}>로그아웃</button>
-          <ErrorText>{logoutError}</ErrorText>
-        </div>}
         {!mine && <p className="intro">
           팀 이름과 프로젝트 주제만 정하면 바로 초대할 수 있어요.
         </p>}
@@ -144,18 +105,6 @@ export function Lab() {
               </Link>
             ))}
           </section>
-        )}
-        {IS_HOSTED && (
-          <details className="notice">
-            <summary>팀장 권한 복구</summary>
-            <form className="stack-form" onSubmit={recover}>
-              <Field label="팀장 복구 코드">
-                <input name="code" required maxLength={50} autoComplete="off" />
-              </Field>
-              <ErrorText>{recoveryError}</ErrorText>
-              <button className="button small outline" disabled={recovering}>팀방 복구하기</button>
-            </form>
-          </details>
         )}
         {!IS_HOSTED && <>
           <aside className="notice">
