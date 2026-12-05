@@ -8,6 +8,7 @@ export function HostedAccount({ signup = false }) {
   const { account, setAccount } = useUI();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [signupEmail, setSignupEmail] = useState("");
   const title = signup ? "회원가입" : "로그인";
 
   async function submit(event) {
@@ -17,6 +18,7 @@ export function HostedAccount({ signup = false }) {
     setError("");
     try {
       const result = await request(signup ? "/api/account/signup" : "/api/account/login", values);
+      if (signup) setSignupEmail(values.email.trim());
       setAccount(result.account);
     } catch (failure) {
       setError(failure.message);
@@ -25,7 +27,11 @@ export function HostedAccount({ signup = false }) {
     }
   }
 
-  if (account && !account.guest) return <Navigate to="/lab?view=mine" replace />;
+  if (account && !account.guest) {
+    return signupEmail
+      ? <Navigate to="/account/email" state={{ signupEmail }} replace />
+      : <Navigate to="/lab?view=mine" replace />;
+  }
   return (
     <>
       <Header />
@@ -50,14 +56,20 @@ export function HostedAccount({ signup = false }) {
             <input name="password" type="password" required minLength={signup ? 8 : undefined}
               maxLength={signup ? 72 : 128} autoComplete={signup ? "new-password" : "current-password"} />
           </Field>
+          {signup && <Field label="이메일" hint="평소 쓰는 주소를 입력해 주세요. 아이디 찾기와 비밀번호 재설정에 사용해요.">
+            <input name="email" type="email" required maxLength={254} autoComplete="email" />
+          </Field>}
           <ErrorText>{error}</ErrorText>
           <button className="button lime" disabled={busy || account === undefined}>
-            {busy ? "처리 중…" : title}
+            {busy ? "처리 중…" : signup ? "이메일 인증으로 계속" : title}
           </button>
           <Link className="underlined" to={signup ? "/login" : "/signup"}>
             {signup ? "이미 계정이 있어요 · 로그인" : "회원가입"}
           </Link>
-          {!signup && <Link className="underlined" to="/account/recovery">아이디 찾기 · 비밀번호 재설정</Link>}
+          {!signup && <div className="action-row">
+            <Link className="underlined" to="/account/recovery?mode=id">아이디 찾기</Link>
+            <Link className="underlined" to="/account/recovery?mode=password">비밀번호 재설정</Link>
+          </div>}
         </form>
       </main>
     </>
@@ -66,18 +78,25 @@ export function HostedAccount({ signup = false }) {
 
 export function AccountRecovery({ linkEmail = false }) {
   const { account } = useUI();
+  const { search, state } = useLocation();
+  const signupEmail = linkEmail ? state?.signupEmail : undefined;
+  const mode = new URLSearchParams(search).get("mode");
+  const passwordMode = !linkEmail && mode === "password";
+  const idMode = !linkEmail && mode === "id";
   const [registeredEmail, setRegisteredEmail] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(signupEmail || "");
   const [codeSent, setCodeSent] = useState(false);
   const [resendUntil, setResendUntil] = useState(0);
   const [resendSeconds, setResendSeconds] = useState(0);
   const [resent, setResent] = useState(false);
-  const [resetPassword, setResetPassword] = useState(false);
+  const [alsoReset, setAlsoReset] = useState(false);
   const [identifier, setIdentifier] = useState("");
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const title = linkEmail ? "복구용 이메일" : "아이디 찾기 · 비밀번호 재설정";
+  const resetPassword = passwordMode || (!idMode && alsoReset);
+  const title = linkEmail ? (signupEmail ? "가입 이메일 인증" : "복구용 이메일")
+    : passwordMode ? "비밀번호 재설정" : idMode ? "아이디 찾기" : "아이디 찾기 · 비밀번호 재설정";
   const base = `/api/account/recovery/${linkEmail ? "link" : "reset"}`;
   const member = Boolean(account && !account.guest);
 
@@ -180,9 +199,9 @@ export function AccountRecovery({ linkEmail = false }) {
                   <Field label="메일에 있는 인증 코드">
                     <input name="code" required maxLength={35} autoComplete="one-time-code" spellCheck={false} />
                   </Field>
-                  {!linkEmail && <label>
-                    <input type="checkbox" checked={resetPassword}
-                      onChange={(event) => setResetPassword(event.target.checked)} /> 비밀번호도 재설정하기
+                  {!linkEmail && !passwordMode && !idMode && <label>
+                    <input type="checkbox" checked={alsoReset}
+                      onChange={(event) => setAlsoReset(event.target.checked)} /> 비밀번호도 재설정하기
                   </label>}
                   {resetPassword && (
                     <>
@@ -207,16 +226,18 @@ export function AccountRecovery({ linkEmail = false }) {
                   </button>
                   <button type="button" className="underlined" disabled={busy} onClick={() => {
                     setCodeSent(false);
-                    setResetPassword(false);
+                    setAlsoReset(false);
                     setError("");
                   }}>이메일 주소 변경</button>
                 </div>
               )}
             </>
           )}
-          <Link className="underlined" to={linkEmail ? "/lab?view=mine" : "/login"}>
-            {linkEmail ? "내 팀방으로 돌아가기" : "로그인으로 돌아가기"}
-          </Link>
+          {(!signupEmail || done) && (
+            <Link className="underlined" to={linkEmail ? "/lab?view=mine" : "/login"}>
+              {signupEmail ? "내 팀방으로 이동" : linkEmail ? "내 팀방으로 돌아가기" : "로그인으로 돌아가기"}
+            </Link>
+          )}
         </form>
       </main>
     </>
