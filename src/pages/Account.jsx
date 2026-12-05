@@ -69,6 +69,9 @@ export function AccountRecovery({ linkEmail = false }) {
   const [registeredEmail, setRegisteredEmail] = useState("");
   const [email, setEmail] = useState("");
   const [codeSent, setCodeSent] = useState(false);
+  const [resendUntil, setResendUntil] = useState(0);
+  const [resendSeconds, setResendSeconds] = useState(0);
+  const [resent, setResent] = useState(false);
   const [resetPassword, setResetPassword] = useState(false);
   const [identifier, setIdentifier] = useState("");
   const [done, setDone] = useState(false);
@@ -87,6 +90,39 @@ export function AccountRecovery({ linkEmail = false }) {
     return () => { active = false; };
   }, [linkEmail, member]);
 
+  useEffect(() => {
+    if (!resendUntil) return;
+    const update = () => {
+      const seconds = Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000));
+      setResendSeconds(seconds);
+      if (!seconds) setResendUntil(0);
+    };
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [resendUntil]);
+
+  async function sendCode(resending) {
+    await request(base + "-start", { email });
+    setCodeSent(true);
+    setResent(resending);
+    setResendSeconds(120);
+    setResendUntil(Date.now() + 120000);
+  }
+
+  async function resendCode() {
+    if (busy || resendSeconds) return;
+    setBusy(true);
+    setError("");
+    try {
+      await sendCode(true);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
@@ -94,8 +130,7 @@ export function AccountRecovery({ linkEmail = false }) {
     setError("");
     try {
       if (!codeSent) {
-        await request(base + "-start", { email });
-        setCodeSent(true);
+        await sendCode(false);
       } else {
         if (resetPassword && values.password !== values.confirmPassword) {
           setError("새 비밀번호가 서로 달라요.");
@@ -131,14 +166,17 @@ export function AccountRecovery({ linkEmail = false }) {
           ) : (
             <>
               {!codeSent ? (
-                <Field label={linkEmail && registeredEmail ? "새 복구용 이메일" : "복구용 이메일"}>
+                <Field label={linkEmail && registeredEmail ? "새 복구용 이메일" : "복구용 이메일"}
+                  hint={linkEmail ? undefined : "내 팀방에 미리 등록하고 인증한 이메일 주소를 입력해 주세요."}>
                   <input type="email" value={email} onChange={(event) => setEmail(event.target.value)}
                     required maxLength={254} autoComplete="email" />
                 </Field>
               ) : (
                 <>
-                  <p role="status">{linkEmail ? "입력한 주소로 인증 코드를 보냈어요."
-                    : "등록된 주소라면 인증 코드를 받을 수 있어요."} <strong>{email}</strong></p>
+                  <p role="status">{resent ? "인증 코드를 다시 요청했어요. "
+                    : linkEmail ? "인증 코드를 요청했어요. " : ""}
+                    {linkEmail ? "받은편지함과 스팸함을 확인해 주세요."
+                      : "미리 인증한 주소라면 코드를 받을 수 있어요. 받은편지함과 스팸함을 확인해 주세요."} <strong>{email}</strong></p>
                   <Field label="메일에 있는 인증 코드">
                     <input name="code" required maxLength={35} autoComplete="one-time-code" spellCheck={false} />
                   </Field>
@@ -162,11 +200,18 @@ export function AccountRecovery({ linkEmail = false }) {
               <button className="button lime" disabled={busy || (linkEmail && !member)}>
                 {busy ? "처리 중…" : codeSent ? "인증 코드 확인" : "인증 코드 보내기"}
               </button>
-              {codeSent && <button type="button" className="underlined" disabled={busy} onClick={() => {
-                setCodeSent(false);
-                setResetPassword(false);
-                setError("");
-              }}>이메일 다시 입력 · 코드 재요청</button>}
+              {codeSent && (
+                <div className="action-row">
+                  <button type="button" className="button small outline" disabled={busy || resendSeconds > 0} onClick={resendCode}>
+                    {resendSeconds ? `코드 다시 보내기 (${resendSeconds}초 후)` : "코드 다시 보내기"}
+                  </button>
+                  <button type="button" className="underlined" disabled={busy} onClick={() => {
+                    setCodeSent(false);
+                    setResetPassword(false);
+                    setError("");
+                  }}>이메일 주소 변경</button>
+                </div>
+              )}
             </>
           )}
           <Link className="underlined" to={linkEmail ? "/lab?view=mine" : "/login"}>
