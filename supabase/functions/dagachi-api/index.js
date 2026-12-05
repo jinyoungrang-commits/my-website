@@ -4,7 +4,10 @@ import nodemailer from "npm:nodemailer@10.6.3";
 const root = Deno.env.get("SUPABASE_URL");
 const adminKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
-const site = "https://dagachi-campus.constanttortoise.chatgpt.site";
+const siteOrigins = new Set([
+  "https://dagachi-campus.constanttortoise.chatgpt.site",
+  "https://my-website-21z.pages.dev",
+]);
 const inquiryMailbox = "dagachi0710@gmail.com";
 const inquiryTableUrl = "https://supabase.com/dashboard/project/vjchpaepbxwbzhygddna/editor/17682";
 const inquiryPassword = Deno.env.get("DAGACHI_INQUIRY_SMTP_PASSWORD")?.replace(/\s/g, "");
@@ -300,12 +303,15 @@ async function notifyInquiry(id) {
 }
 
 Deno.serve(async (req) => {
+  const origin = req.headers.get("origin");
+  const originAllowed = siteOrigins.has(origin);
   const headers = {
-    "Access-Control-Allow-Origin": site,
+    ...(originAllowed ? { "Access-Control-Allow-Origin": origin } : {}),
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "authorization, apikey, content-type",
     "Content-Type": "application/json",
     "Cache-Control": "no-store",
+    Vary: "Origin",
   };
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
   try {
@@ -313,7 +319,7 @@ Deno.serve(async (req) => {
     const path = url.pathname.replace(/^(?:\/functions\/v1)?\/dagachi-api(?=\/)/, "");
     const recovery = /^\/api\/account\/recovery\/(email|link-start|link-confirm|reset-start|reset-confirm)$/.exec(path)?.[1];
     if (!["GET", "POST"].includes(req.method)) fail("지원하지 않는 요청이에요.", 405);
-    if (req.headers.get("origin") && req.headers.get("origin") !== site)
+    if (origin && !originAllowed)
       fail("사이트에서 다시 요청해 주세요.", 403);
     if (req.headers.get("apikey") !== anonKey &&
         !Object.values(JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") || "{}"))
