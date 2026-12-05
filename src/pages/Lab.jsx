@@ -27,8 +27,7 @@ export function Lab() {
   const [roomsError, setRoomsError] = useState("");
   const [recovering, setRecovering] = useState(false);
   const [recoveryError, setRecoveryError] = useState("");
-  const [params] = useSearchParams();
-  const mine = IS_HOSTED && params.get("view") === "mine";
+  const mine = IS_HOSTED;
   const [roomsLoading, setRoomsLoading] = useState(IS_HOSTED);
   const [roomsAttempt, setRoomsAttempt] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -158,7 +157,7 @@ export function Lab() {
             </form>
           </details>
         )}
-        {mine ? <Link className="underlined" to="/lab">실험실에서 예시 과제 보기</Link> : <>
+        {!IS_HOSTED && <>
           <aside className="notice">
             <strong>나침반으로 계획부터 잡고 싶나요?</strong>
             <p>
@@ -362,7 +361,7 @@ export function NewTeam() {
       <Header />
       <main className="narrow page-main">
         <Link className="back-link" to="/lab">
-          <ArrowLeft size={18} /> 실험실 홈
+          <ArrowLeft size={18} /> {IS_HOSTED ? "팀방 목록" : "실험실 홈"}
         </Link>
         <span className="pill lime eyebrow-pill">NEW TEAM</span>
         <h1>

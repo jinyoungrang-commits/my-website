@@ -44,7 +44,7 @@ export function Header({ landing = false }) {
           <Logo />
           {!landing && (
             <Link to="/lab" className="lab-label">
-              실험실
+              {IS_HOSTED ? "팀방" : "실험실"}
             </Link>
           )}
         </div>
@@ -70,7 +70,7 @@ export function Header({ landing = false }) {
             </Link>}
           </nav>
         ) : (
-          <nav className="lab-actions" aria-label="실험실 메뉴">
+          <nav className="lab-actions" aria-label={IS_HOSTED ? "팀방 메뉴" : "실험실 메뉴"}>
             {accountLink}
             <button
               className="button dark contact-button"
@@ -97,7 +97,7 @@ export function Footer({ landing = false }) {
     </footer>
   ) : (
     <footer className="lab-footer">
-      다가치 실험실 · 함께한 과정이 공정한 평가의 근거가 되도록
+      {IS_HOSTED ? "다가치 · 함께한 과정이 공정한 평가의 근거가 되도록" : "다가치 실험실 · 함께한 과정이 공정한 평가의 근거가 되도록"}
     </footer>
   );
 }
@@ -468,7 +468,7 @@ function App() {
             {IS_HOSTED && <Route path="/account/recovery" element={<AccountRecovery key="reset" />} />}
             {IS_HOSTED && <Route path="/account/email" element={<AccountRecovery key="link" linkEmail />} />}
             <Route path="/lab" element={<RequireAccount><Lab /></RequireAccount>} />
-            <Route path="/lab/plan" element={<RequireAccount><Plan /></RequireAccount>} />
+            <Route path="/lab/plan" element={IS_HOSTED ? <Navigate to="/lab" replace /> : <RequireAccount><Plan /></RequireAccount>} />
             <Route path="/lab/new" element={<RequireAccount><NewTeam /></RequireAccount>} />
             <Route path="/lab/join" element={<RequireAccount><Join /></RequireAccount>} />
             <Route path="/lab/team/:teamId" element={<RequireAccount><Team /></RequireAccount>} />

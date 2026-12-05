@@ -271,7 +271,7 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
       <p className="helper">
         {team.assigned
           ? "오늘 우리 팀"
-          : team.example
+          : team.example && !IS_HOSTED
             ? "예시 과제 플랜"
             : "새로운 팀플"}
       </p>
