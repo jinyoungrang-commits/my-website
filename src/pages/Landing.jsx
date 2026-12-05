@@ -49,7 +49,7 @@ export function Landing() {
                 <>
                   <button className="button dark" disabled={starting} onClick={() => openTeam("/lab/new")}>새 팀 만들기</button>
                   <button className="button outline" disabled={starting} onClick={() => openTeam("/lab/join")}>초대 코드로 참여</button>
-                  <Link className="button outline" to="/lab?view=mine">팀방 입장</Link>
+                  <button className="button outline" disabled={starting} onClick={() => openTeam("/lab?view=mine")}>팀방 입장</button>
                 </>
               ) : <Link to="/lab" className="button dark">
                 팀 생성하기 <Arrow />
