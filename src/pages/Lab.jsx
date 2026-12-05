@@ -58,7 +58,7 @@ export function Lab() {
       <Header />
       <main className="narrow page-main lab-home">
         {!mine && <span className="pill lime eyebrow-pill">DAGACHI LAB</span>}
-        <h1>{mine ? "내 팀방" : "새 팀플을 시작해요."}</h1>
+        <h1 className={mine ? "rooms-page-title" : undefined}>{mine ? "내 팀방" : "새 팀플을 시작해요."}</h1>
         {!mine && <p className="intro">
           팀 이름과 프로젝트 주제만 정하면 바로 초대할 수 있어요.
         </p>}

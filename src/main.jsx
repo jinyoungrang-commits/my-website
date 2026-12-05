@@ -399,7 +399,7 @@ function AccountHome({ manage = false }) {
         <h1 className="account-page-title">{manage && account && !account.guest ? "계정 관리" : "내 계정"}</h1>
         {account === undefined ? <p role="status">접속 상태 확인 중…</p> : account && !account.guest ? (
           <section className="card stack-form account-form">
-            <p><strong>{account.name}</strong> 님</p>
+            <p className="account-display-name"><strong>{account.name}</strong> 님</p>
             {manage ? <div className="action-row">
               <Link className="button outline" to="/account/email">복구용 이메일</Link>
               <button className="button outline" disabled={loggingOut} onClick={logout}>

@@ -486,9 +486,14 @@ input[type="checkbox"]:disabled {
 .account-link {
   white-space: nowrap;
 }
-.page-main .account-page-title {
+.page-main .account-page-title,
+.page-main .rooms-page-title {
   font-size: clamp(24px, 4vw, 36px);
   margin-bottom: 16px;
+}
+.account-display-name {
+  font-size: clamp(20px, 3vw, 26px);
+  line-height: 1.35;
 }
 .account-form {
   padding: clamp(20px, 4vw, 36px);
