@@ -411,6 +411,18 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
       {IS_HOSTED && <TeamNext {...{ team, myTasks, leader, readonly, me, busy, mutate, changeTab }} />}
       {!team.assigned && !readonly ? (
         <>
+          {IS_HOSTED && (
+            <section className="card todos-card">
+              <h2>내가 할 일 <small>{myTasks.filter((task) => task.status !== "done").length}</small></h2>
+              {myTasks.length ? <TaskList tasks={myTasks} {...{ team, readonly, busy, mutate }} /> : (
+                <p className="muted">아직 내게 배정된 할 일이 없어요. 직접 할 일을 추가하거나 팀장에게 배정을 요청할 수 있어요.</p>
+              )}
+              <button className="text-button add-task-button" onClick={() => setAddOpen(!addOpen)} aria-expanded={addOpen}>
+                <Plus size={18} /> 할 일 추가
+              </button>
+              {addOpen && <TaskForm {...{ team, me, leader, busy, mutate }} onDone={() => setAddOpen(false)} />}
+            </section>
+          )}
           <section className="card onboarding-invite">
             <h2>{leader ? "팀원을 초대해 주세요" : "먼저 하고 싶은 일을 골라 주세요"}</h2>
             <p className="muted">
@@ -439,7 +451,7 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
               <p className="helper">새 팀원 초대는 팀장에게 요청해 주세요.</p>
             )}
           </section>
-          {leader && (
+          {leader && !IS_HOSTED && (
             <section className="card stack-form">
               <h2>팀이 할 일 추가</h2>
               <p className="muted">팀원이 모두 모이기 전에도 할 일을 정할 수 있어요.</p>
@@ -550,18 +562,7 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
                 {daysUntil(nextTask.date) < 0 && " · 마감 지남"}</p>
             )}
             {myTasks.length ? (
-              <div className="task-list">
-                {myTasks.map((task) => (
-                  <TaskRow
-                    key={task.id}
-                    team={team}
-                    task={task}
-                    readonly={readonly}
-                    busy={busy}
-                    mutate={mutate}
-                  />
-                ))}
-              </div>
+              <TaskList tasks={myTasks} {...{ team, readonly, busy, mutate }} />
             ) : (
               <p className="muted no-tasks">
                 {readonly ? "아직 팀에서 등록한 할 일이 없어요." : "아직 배정된 할 일이 없어요. 할 일을 추가하거나 팀장에게 배정을 요청해 보세요."}
@@ -670,6 +671,12 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
     </div>
   );
 }
+function TaskList({ tasks, ...props }) {
+  return <div className="task-list">
+    {tasks.map((task) => <TaskRow key={task.id} task={task} {...props} />)}
+  </div>;
+}
+
 function TaskRow({ task, team, readonly, busy, mutate }) {
   const remaining = daysUntil(task.date);
   const done = task.status === "done";
