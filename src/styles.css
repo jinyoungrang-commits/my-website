@@ -612,8 +612,8 @@ input[type="checkbox"]:disabled {
     animation: hero-title-reveal 680ms cubic-bezier(.16, .76, .34, 1) both;
     animation-delay: 500ms;
   }
-  .hero-title-piece:nth-of-type(3) { --drift: -.18em; animation-delay: 565ms; }
-  .hero-title-piece:nth-of-type(4) { --drift: .22em; animation-delay: 625ms; }
+  .hero-title-piece:nth-of-type(3) { animation-delay: 565ms; }
+  .hero-title-piece:nth-of-type(4) { animation-delay: 625ms; }
 }
 
 @keyframes hero-ink-gather {
@@ -624,8 +624,8 @@ input[type="checkbox"]:disabled {
 }
 
 @keyframes hero-title-reveal {
-  from { opacity: 0; transform: translate(var(--drift, 0), .19em) scale(.94, .9); filter: blur(5px); }
-  to { opacity: 1; transform: none; filter: none; }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .hero-description {
   font-size: 24px;
