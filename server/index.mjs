@@ -51,6 +51,8 @@ const types = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
+  ".webm": "video/webm",
+  ".mp4": "video/mp4",
   ".woff2": "font/woff2",
   ".json": "application/json",
 };
@@ -97,11 +99,30 @@ const server = http.createServer(async (req, res) => {
         ? requested
         : path.join(dist, "index.html");
     if (!existsSync(file)) fail("먼저 npm run build를 실행해 주세요.", 503);
-    res.writeHead(200, {
-      "Content-Type": types[path.extname(file)] || "application/octet-stream",
-    });
+    const type = types[path.extname(file)] || "application/octet-stream";
+    const headers = { "Content-Type": type };
+    let range;
+    if (type.startsWith("video/")) {
+      const { size } = statSync(file);
+      headers["Accept-Ranges"] = "bytes";
+      headers["Content-Length"] = size;
+      const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+      if (match && (match[1] || match[2])) {
+        const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+        const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+        if (!Number.isSafeInteger(start) || start > end) {
+          res.writeHead(416, { "Content-Range": `bytes */${size}` });
+          res.end();
+          return;
+        }
+        range = { start, end };
+        headers["Content-Range"] = `bytes ${start}-${end}/${size}`;
+        headers["Content-Length"] = end - start + 1;
+      }
+    }
+    res.writeHead(range ? 206 : 200, headers);
     if (req.method === "HEAD") res.end();
-    else createReadStream(file).pipe(res);
+    else createReadStream(file, range).pipe(res);
   } catch (error) {
     res.writeHead(error.status || 500, {
       "Content-Type": "application/json; charset=utf-8",

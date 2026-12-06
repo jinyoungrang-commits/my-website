@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { request } from "../api";
 import { IS_HOSTED } from "../config";
-import { ErrorText, Field, Header, useUI } from "../main";
+import { ErrorText, Field, useUI } from "../main";
 
 export function HostedAccount({ signup = false }) {
   const { account, setAccount } = useUI();
@@ -43,7 +43,6 @@ export function HostedAccount({ signup = false }) {
   }
   return (
     <>
-      <Header />
       <main className="narrow page-main">
         <h1>{title}</h1>
         <form className="card stack-form account-form" onSubmit={submit}>
@@ -195,7 +194,6 @@ export function AccountRecovery({ linkEmail = false }) {
   if (linkEmail && account !== undefined && !member) return <Navigate to="/account" replace />;
   return (
     <>
-      <Header />
       <main className="narrow page-main">
         <h1>{title}</h1>
         <form className="card stack-form account-form" onSubmit={submit}>
@@ -327,7 +325,6 @@ export function Account({ signup = false }) {
 
   return (
     <>
-      <Header />
       <main className="narrow page-main">
         <h1>{recovery || reset ? "비밀번호 재설정" : account?.guest ? "게스트 이용 중" : account ? "내 계정" : title}</h1>
         <form className="card stack-form account-form" onSubmit={submit}>

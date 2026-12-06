@@ -16,6 +16,7 @@ import { Landing } from "./pages/Landing";
 import { Lab, Join, NewTeam, Plan } from "./pages/Lab";
 import { Team } from "./pages/Team";
 import { Account, AccountRecovery, HostedAccount } from "./pages/Account";
+import { AnimatedLogo } from "./AnimatedLogo";
 import "./styles.css";
 
 const UIContext = createContext(null);
@@ -30,7 +31,10 @@ export function Logo() {
     </Link>
   );
 }
-export function Header({ landing = false }) {
+function Header() {
+  const { pathname } = useLocation();
+  const landing = pathname === "/" &&
+    !(USE_HASH_ROUTING && new URLSearchParams(window.location.search).get("recovery") === "1");
   const { open, account } = useUI();
   const accountLink = IS_HOSTED
     ? <Link to={account && !account.guest ? "/account" : "/login"} className="account-link">{account && !account.guest ? "내 계정" : "로그인"}</Link>
@@ -41,7 +45,7 @@ export function Header({ landing = false }) {
     >
       <div className="header-inner">
         <div className="brand">
-          <Logo />
+          <AnimatedLogo />
           {!landing && (
             <Link to="/lab" className="lab-label">
               {IS_HOSTED ? "팀방" : "실험실"}
@@ -410,7 +414,6 @@ function AccountHome({ manage = false }) {
   }
   return (
     <>
-      <Header />
       <main className="narrow page-main">
         <h1 className="account-page-title">{manage && account && !account.guest ? "계정 관리" : "내 계정"}</h1>
         {account === undefined ? <p role="status">접속 상태 확인 중…</p> : account && !account.guest ? (
@@ -498,6 +501,7 @@ function App() {
             </aside>
           )}
           <ScrollReset />
+          <Header />
           <Routes>
             <Route path="/" element={
               USE_HASH_ROUTING && new URLSearchParams(window.location.search).get("recovery") === "1"
@@ -522,7 +526,6 @@ function App() {
               path="*"
               element={
                 <>
-                  <Header />
                   <main className="narrow page-main">
                     <h1>페이지를 찾을 수 없어요.</h1>
                     <Link className="button lime" to="/">

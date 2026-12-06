@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { MessageCircle, Users, Check } from "lucide-react";
-import { Header, Footer, Arrow, ErrorText, useUI } from "../main";
+import { Footer, Arrow, ErrorText, useUI } from "../main";
 import { IS_HOSTED, logoUrl } from "../config";
 import { request } from "../api";
 
@@ -27,7 +27,6 @@ export function Landing() {
   }
   return (
     <>
-      <Header landing />
       <main>
         <section className="hero landing-width">
           <div className="hero-body">

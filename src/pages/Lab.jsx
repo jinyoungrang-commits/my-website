@@ -8,7 +8,6 @@ import {
   Check,
 } from "lucide-react";
 import {
-  Header,
   Footer,
   Arrow,
   Field,
@@ -72,7 +71,6 @@ export function Lab() {
   }
   return (
     <>
-      <Header />
       <main className="narrow page-main lab-home">
         {!mine && <span className="pill lime eyebrow-pill">DAGACHI LAB</span>}
         <h1 className={mine ? "rooms-page-title" : undefined}>{mine ? "내 팀방" : "새 팀플을 시작해요."}</h1>
@@ -238,7 +236,6 @@ export function Plan() {
   }
   return (
     <>
-      <Header />
       <main className="narrow page-main plan-page">
         <Link className="back-link" to="/lab">
           <ArrowLeft size={18} /> 과제 넣기
@@ -329,7 +326,6 @@ export function NewTeam() {
   }
   return (
     <>
-      <Header />
       <main className="narrow page-main">
         <Link className="back-link" to="/lab">
           <ArrowLeft size={18} /> {IS_HOSTED ? "팀방 목록" : "실험실 홈"}
@@ -488,11 +484,10 @@ export function Join() {
     }
   }
   if (IS_HOSTED && /^[MP]-[A-Z0-9]+$/.test(inviteCode) && checkedInvite !== inviteCode && !pendingCode) {
-    return <><Header /><main className="content-width page-main" role="status">팀방 참여 여부를 확인하고 있어요…</main></>;
+    return <main className="content-width page-main" role="status">팀방 참여 여부를 확인하고 있어요…</main>;
   }
   return (
     <>
-      <Header />
       <main className="join-page content-width page-main">
         <div className="join-intro">
           <h1>초대받은 팀방에 입장하기</h1>

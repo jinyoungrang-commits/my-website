@@ -15,7 +15,7 @@ import {
   ExternalLink,
   LoaderCircle,
 } from "lucide-react";
-import { Header, Footer, Arrow, Field, Empty, ErrorText, useUI } from "../main";
+import { Footer, Arrow, Field, Empty, ErrorText, useUI } from "../main";
 import { request, tokenFor, daysUntil, localDate, downloadAttachment } from "../api";
 import { IS_BROWSER_DEMO, IS_HOSTED, inviteUrl, logoUrl } from "../config";
 import { unreadTopics } from "../../shared/team-news.mjs";
@@ -139,7 +139,6 @@ export function Team() {
   const recordView = team?.finalizedAt ? { ...shared, readonly: true, leader: false } : shared;
   return (
     <>
-      <Header />
       <main className="team-page content-width">
         <div className="team-toolbar">
           <Link className="back-link" to={IS_HOSTED ? "/lab?view=mine" : "/lab"}>
