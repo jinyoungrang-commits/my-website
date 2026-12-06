@@ -31,6 +31,7 @@ test("캡처의 화면 흐름: 소개 → 예시 플랜 → 팀방 → 기록·�
   page,
 }) => {
   test.setTimeout(120000);
+  await page.clock.setFixedTime(new Date("2026-10-20T03:00:00Z"));
   await signIn(page.context());
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -57,9 +58,11 @@ test("캡처의 화면 흐름: 소개 → 예시 플랜 → 팀방 → 기록·�
   await page.getByLabel("팀원에게 보일 내 이름").fill("김나나");
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "이 플랜으로 초대하기" }).click();
+  await expect(page).toHaveURL(/\/lab\/team\/[a-f0-9]+$/);
   await expect(
     page.getByRole("heading", {
-      name: "팀방이 준비됐어요. 팀원을 초대해 주세요.",
+      name: "팀원을 초대해 주세요",
+      exact: true,
     }),
   ).toBeVisible();
   const roomUrl = page.url();
@@ -87,7 +90,7 @@ test("캡처의 화면 흐름: 소개 → 예시 플랜 → 팀방 → 기록·�
     page.getByRole("heading", { name: "최종 자료 확인" }),
   ).toBeVisible();
   await page.getByText("팀 마감 · 회의 날짜 설정", { exact: true }).click();
-  await page.getByLabel("프로젝트 마감", { exact: true }).fill("2026-11-10");
+  await page.getByLabel("최종 제출일", { exact: true }).fill("2026-11-10");
   await page.getByLabel("다음 회의", { exact: true }).fill("2026-10-25");
   await page.getByRole("button", { name: "일정 저장", exact: true }).click();
   await expect(
@@ -145,7 +148,7 @@ test("캡처의 화면 흐름: 소개 → 예시 플랜 → 팀방 → 기록·�
   await signIn(memberContext);
   const memberPage = await memberContext.newPage();
   await memberPage.goto(`http://127.0.0.1:3110/lab/join?code=${memberCode}`);
-  await memberPage.getByLabel("내 이름", { exact: true }).fill("이하늘");
+  await memberPage.getByLabel("내 이름 · 필수", { exact: true }).fill("이하늘");
   await memberPage.getByRole("checkbox").check();
   await memberPage.getByRole("button", { name: "팀방 입장하기" }).click();
   await expect(
@@ -248,9 +251,10 @@ test("문의 접수, 개인정보 모달과 잘못된 초대 코드", async ({ p
   await page.getByRole("button", { name: "문의하기", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await dialog.getByLabel("문의 유형", { exact: true }).selectOption("other");
   await dialog.getByLabel("이름", { exact: true }).fill("테스트");
   await dialog.getByLabel("이메일", { exact: true }).fill("test@example.com");
-  await dialog.getByLabel("문의 내용").fill("팀방에 대해 궁금합니다.");
+  await dialog.getByRole("textbox", { name: "문의 내용", exact: true }).fill("팀방에 대해 궁금합니다.");
   await dialog.getByRole("checkbox").check();
   await dialog
     .getByRole("button", { name: "문의 보내기", exact: true })
@@ -268,7 +272,7 @@ test("문의 접수, 개인정보 모달과 잘못된 초대 코드", async ({ p
   await signIn(page.context());
   await page.goto("/lab/join");
   await page.getByLabel("팀원용 초대 코드 (M-)").fill("M-INVALID");
-  await page.getByLabel("내 이름", { exact: true }).fill("테스트");
+  await page.getByLabel("내 이름 · 필수", { exact: true }).fill("테스트");
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "팀방 입장하기" }).click();
   await expect(page.getByRole("alert")).toContainText(
