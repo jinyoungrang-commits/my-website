@@ -22,12 +22,12 @@ import { unreadTopics } from "../../shared/team-news.mjs";
 import { completedTaskTime, meetingDates, nextMeetingDate } from "../../shared/team-schedule.mjs";
 
 const tabs = [
+  ["members", "팀원과 역할"],
   ["today", "오늘 우리 팀"],
   ["activity", "활동 기록"],
-  ["members", "팀원과 역할"],
-  ...(IS_HOSTED ? [["workspace", "공동 작업"]] : []),
+  ...(IS_HOSTED ? [["workspace", "공동 작업"], ["finish", "프로젝트 마무리"]] : []),
   ["reviews", "상호 평가"],
-  ...(IS_HOSTED ? [["feedback", "교수님 피드백"], ["finish", "프로젝트 마무리"]] : []),
+  ...(IS_HOSTED ? [["feedback", "교수님 피드백"]] : []),
   ["invite", "초대"],
 ];
 export function Team() {
