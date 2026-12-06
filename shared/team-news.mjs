@@ -1,3 +1,5 @@
+import { feedbackForViewer } from "./team-feedback.mjs";
+
 export function teamNews(team, viewer) {
   const news = {};
   function add(tab, time) {
@@ -7,7 +9,7 @@ export function teamNews(team, viewer) {
     if (activity.authorId !== viewer.member_id) add("activity", activity.createdAt);
   }
   if (viewer.kind !== "professor") {
-    for (const feedback of team.feedback ?? []) add("feedback", feedback.createdAt);
+    for (const feedback of feedbackForViewer(team, viewer)) add("feedback", feedback.createdAt);
     for (const task of team.tasks ?? []) {
       if (viewer.kind === "leader" && task.review?.status === "pending")
         add("today", task.review.requestedAt);

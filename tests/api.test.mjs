@@ -10,6 +10,30 @@ import { teamNews, unreadTopics } from "../shared/team-news.mjs";
 import { completedTaskTime, nextMeetingDate } from "../shared/team-schedule.mjs";
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "dagachi-api-"));
 const port = Number(process.env.DAGACHI_TEST_PORT || 3109);
+test("팀방에서 나가면 접근만 해제하고 활동과 완료한 할 일은 보존한다", async () => {
+  const memberships = { member: { kind: "member", member_id: "m" }, leader: { kind: "leader", member_id: "l" } };
+  let room = {
+    id: "abc", createdAt: "2026-12-01T00:00:00Z",
+    members: [{ id: "l", name: "팀장" }, { id: "m", name: "팀원" }],
+    tasks: [{ assigneeId: "m", status: "todo" }, { assigneeId: "m", status: "done" }],
+    activities: [{ authorId: "m", content: "자료 조사" }], evaluations: [],
+  };
+  const api = createApi(null, {
+    accountTeams: true,
+    store: {
+      read: async () => structuredClone(room),
+      membership: async (account) => memberships[account],
+      leaveTeam: async (team, account) => { room = team; delete memberships[account]; },
+    },
+  });
+  const leave = (account) => api({ method: "POST" }, "/api/teams/abc/leave", {}, account);
+  await assert.rejects(leave("leader"), { status: 403 });
+  assert.deepEqual(await leave("member"), { ok: true });
+  await assert.rejects(api({ method: "GET" }, "/api/teams/abc", {}, "member"), { status: 403 });
+  assert.deepEqual(room.formerMembers, [{ id: "m", name: "팀원" }]);
+  assert.deepEqual(room.tasks.map(({ assigneeId }) => assigneeId), [null, "m"]);
+  assert.equal(room.activities[0].authorId, "m");
+});
 test("완료 기록은 확인할 수 있는 실제 완료 또는 승인 시각만 사용한다", () => {
   const approvedAt = "2026-12-06T15:30:00.000Z";
   assert.equal(completedTaskTime({ status: "done", date: "2026-12-06" }), null);
@@ -53,7 +77,7 @@ test("마무리 확정, 평가 마감 및 익명 공개에 역할과 시간을 �
   const members = ["leader", "member", "other"].map((id) => ({ id, name: id }));
   const previous = { id: "old", targetId: "member", authorId: "other", authorName: "other",
     scores: [1, 1, 1], comment: "기존 평가", createdAt: "2026-12-05T10:00:00.000Z" };
-  let room = { id: "abc", createdAt: "2026-12-05T00:00:00Z", members, tasks: [], activities: [],
+  let room = { id: "abc", createdAt: "2026-12-05T00:00:00Z", deadline: "2026-12-14", members, tasks: [], activities: [],
     evaluations: [previous], professorRequests: { professor: { status: "approved" } } };
   let counter = 0;
   const api = createApi(null, {
@@ -67,16 +91,32 @@ test("마무리 확정, 평가 마감 및 익명 공개에 역할과 시간을 �
       }),
     },
   });
-  const update = (action, input, account) => api({ method: "POST" }, `/api/teams/abc/${action}`, input, account);
+  const update = (action, input, account, attachment) => api({ method: "POST" }, `/api/teams/abc/${action}`, input, account, attachment);
   const read = (account) => api({ method: "GET" }, "/api/teams/abc", {}, account);
   const evaluation = { targetId: "member", scores: [4, 5, 4], comment: "기한을 잘 맞췄어요.", privateComment: "교수님용 의견" };
   const self = { scores: [4, 4, 5], comment: "회의를 진행하고 자료를 정리했어요." };
   const schedule = { deadlineAt: "2026-12-06T10:00", releaseAt: "2026-12-06T11:00" };
   await assert.rejects(update("evaluation", evaluation, "leader"), { status: 409 });
   await assert.rejects(update("selfassessment", self, "leader"), { status: 409 });
-  await assert.rejects(update("finalize", {}, "leader"), { status: 409 });
-  await update("finish", { link: "https://example.com/result", reflection: "회고" }, "leader");
   await assert.rejects(update("finalize", {}, "member"), { status: 403 });
+  const finalized = await update("finalize", {}, "leader");
+  assert.equal(finalized.evaluationOpen, true);
+  assert.equal(finalized.finish, undefined);
+  await assert.rejects(update("reopen", {}, "member"), { status: 403 });
+  const reopened = await update("reopen", {}, "leader");
+  assert.equal(reopened.evaluationOpen, false);
+  assert.equal(reopened.evaluationStartedAt, finalized.finalizedAt);
+  assert.equal((await update("deadline", { deadline: "2026-12-15" }, "professor")).deadline, "2026-12-15");
+  await assert.rejects(update("deadline", { deadline: "2026-12-16" }, "professorPending"), { status: 403 });
+  await assert.rejects(update("schedule", { deadline: "2026-12-16" }, "member"), { status: 403 });
+  assert.equal((await update("schedule", { meeting: "2026-12-09" }, "member")).deadline, "2026-12-15");
+  const file = { path: "abc/result", name: "result.pdf", size: 1024 };
+  await assert.rejects(update("finish", { reflection: "팀 회고" }, "member", file), { status: 403 });
+  assert.deepEqual((await update("finish", {}, "leader", file)).finish.attachment, file);
+  const saved = await update("finish", { reflection: "회고" }, "leader");
+  assert.equal(saved.finish.reflection, "회고");
+  assert.deepEqual(saved.finish.attachment, file);
+  assert.deepEqual((await read("member")).finish.attachment, file);
   assert.equal((await update("finalize", {}, "leader")).evaluationOpen, true);
   await assert.rejects(update("activity", { title: "추가", content: "기록" }, "member"), { status: 409 });
   await assert.rejects(update("finish", { link: "https://example.com/result", reflection: "수정" }, "leader"), { status: 409 });
@@ -96,8 +136,16 @@ test("마무리 확정, 평가 마감 및 익명 공개에 역할과 시간을 �
   assert.equal((await read("professor")).evaluations.at(-1).authorName, "leader");
   assert.equal((await read("professor")).evaluations.at(-1).privateComment, evaluation.privateComment);
   assert.equal((await read("leader")).evaluations.at(-1).privateComment, undefined);
-  assert.equal((await update("feedback", { memberId: "member", content: "발표를 잘 준비했어요." }, "professor")).feedback[0].targetName, "member");
+  await update("feedback", { memberId: "member", content: "발표를 잘 준비했어요." }, "professor");
+  await update("feedback", { content: "팀 전체 피드백" }, "professor");
+  assert.deepEqual((await read("member")).feedback.map(({ content }) => content), ["발표를 잘 준비했어요.", "팀 전체 피드백"]);
+  assert.deepEqual((await read("leader")).feedback.map(({ content }) => content), ["팀 전체 피드백"]);
+  assert.equal((await read("professor")).feedback.length, 2);
   await assert.rejects(update("feedback", { activityId: "missing", content: "피드백" }, "professor"), { status: 400 });
+  await update("reopen", {}, "leader");
+  assert.equal((await read("professor")).evaluations.at(-1).authorName, "leader");
+  await assert.rejects(update("evaluation", evaluation, "leader"), { status: 409 });
+  await update("finalize", {}, "leader");
   t.mock.timers.setTime(Date.parse("2026-12-06T01:00:00Z"));
   await assert.rejects(update("evaluation", evaluation, "leader"), { status: 409 });
   await assert.rejects(update("selfassessment", self, "leader"), { status: 409 });
@@ -107,6 +155,12 @@ test("마무리 확정, 평가 마감 및 익명 공개에 역할과 시간을 �
   assert.deepEqual((await read("other")).receivedEvaluations, []);
   assert.equal((await read("member")).selfAssessments, undefined);
   await assert.rejects(update("evaluationschedule", schedule, "professor"), { status: 409 });
+  assert.equal((await update("reopen", {}, "leader")).evaluationReleased, false);
+  assert.equal((await read("member")).receivedEvaluations, undefined);
+  const refinalized = await update("finalize", {}, "leader");
+  assert.equal(refinalized.evaluationOpen, true);
+  assert.equal(refinalized.evaluationSchedule, undefined);
+  assert.deepEqual((await read("professor")).evaluations.at(-1).scores, evaluation.scores);
 });
 test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한다", async () => {
   const members = ["leader", "member", "other"].map((id) => ({ id, name: id }));
@@ -145,12 +199,12 @@ test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한
   await assert.rejects(update("workdocument", { ...document, content: "교수님 수정" }, "professor"), { status: 403 });
   await assert.rejects(update("videocall", { link: "https://meet.google.com.example.com/a" }), { status: 400 });
   assert.equal((await update("videocall", { link: "https://meet.google.com/abc-defg-hij" })).videoCallLink, "https://meet.google.com/abc-defg-hij");
-  const firstMeeting = await update("schedule", { deadline: "2026-12-10", meeting: "2099-12-05" });
+  const firstMeeting = await update("schedule", { deadline: "2026-12-10", meeting: "2099-12-05" }, "leader");
   assert.deepEqual(firstMeeting.meetings, ["2099-12-05"]);
   const secondMeeting = await update("meeting", { date: "2099-12-08" });
   assert.deepEqual(secondMeeting.meetings, ["2099-12-05", "2099-12-08"]);
   assert.equal(nextMeetingDate(secondMeeting, "2099-12-06"), "2099-12-08");
-  const changedMeeting = await update("schedule", { deadline: "2026-12-10", previousMeeting: "2099-12-05", meeting: "2099-12-06" });
+  const changedMeeting = await update("schedule", { previousMeeting: "2099-12-05", meeting: "2099-12-06" });
   assert.deepEqual(changedMeeting.meetings, ["2099-12-06", "2099-12-08"]);
   assert.deepEqual((await update("meeting", { date: "2099-12-08", remove: true })).meetings, ["2099-12-06"]);
   await assert.rejects(update("meeting", { date: "2099-12-08" }, "professor"), { status: 403 });
@@ -172,6 +226,8 @@ test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한
   assert.equal(preferences.assigned, true);
   assert.equal(preferences.tasks[0].assigneeId, "member");
   assert.deepEqual(preferences.members.find(({ id }) => id === "member").preferences, ["PPT"]);
+  const renamed = await update("profile", { name: "새 이름" });
+  assert.equal(renamed.members.find(({ id }) => id === "member").role, "PPT");
   const removed = await update("task", { id: task.id, remove: true });
   assert.equal(removed.tasks.length, 0);
   assert.equal(removed.activities[1].taskTitle, "조사");

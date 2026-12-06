@@ -119,10 +119,7 @@ export function Team() {
   const me = team?.members.find((m) => m.id === team.viewer.memberId);
   const readonly = team?.viewer.kind === "professor";
   const leader = team?.viewer.kind === "leader";
-  const visibleTabs = tabs.filter(([key]) => !readonly || key !== "invite");
-  const primaryTabs = IS_HOSTED ? visibleTabs.slice(0, 4) : visibleTabs;
-  const moreTabs = IS_HOSTED ? visibleTabs.slice(4).filter(([key]) => key !== "invite" || leader) : [];
-  const selectedMore = moreTabs.find(([key]) => key === tab)?.[1];
+  const visibleTabs = tabs.filter(([key]) => key !== "invite" || (IS_HOSTED ? leader : !readonly));
   const unread = unreadTopics(team?.news, team?.newsSeen);
   const pendingRequests = leader ? team?.professorRequests?.filter(({ status }) => status === "pending").length ?? 0 : 0;
   const pendingReviews = leader ? team?.tasks.filter(({ review }) => review?.status === "pending").length ?? 0 : 0;
@@ -155,7 +152,7 @@ export function Team() {
           </button>
         </div>
         <nav className={`team-tabs${IS_HOSTED ? " team-tabs-compact" : ""}`} aria-label="팀방 메뉴">
-          {primaryTabs
+          {visibleTabs
             .map(([value, label]) => (
               <button
                 key={value}
@@ -165,29 +162,10 @@ export function Team() {
               >
                 {label}{unread.includes(value) && <small className="tab-count">새 소식</small>}
                 {value === "today" && pendingReviews > 0 && <small className="tab-count" aria-label={`검토 대기 ${pendingReviews}건`}>{pendingReviews}</small>}
+                {value === "invite" && pendingRequests > 0 && <small className="tab-count">{pendingRequests}</small>}
+                {value === "feedback" && feedbackCount > 0 && <small className="tab-count">{feedbackCount}</small>}
               </button>
             ))}
-          {moreTabs.length > 0 && (
-            <details className="team-more" key={tab}>
-              <summary>{selectedMore || "더 보기"}{moreTabs.some(([key]) => unread.includes(key)) && <small className="tab-count">새 소식</small>}
-                {pendingRequests + feedbackCount > 0 && <small className="tab-count"
-                aria-label={`열람 요청 ${pendingRequests}건, 교수님 피드백 ${feedbackCount}건`}>{pendingRequests + feedbackCount}</small>}</summary>
-              <div className="team-more-options">
-                {moreTabs.map(([value, label]) => (
-                  <button key={value} className={tab === value ? "active" : ""}
-                    aria-current={tab === value ? "page" : undefined}
-                    onClick={(event) => {
-                      event.currentTarget.closest("details").open = false;
-                      setParams({ tab: value });
-                    }}>{label}
-                    {unread.includes(value) && <small className="tab-count">새 소식</small>}
-                    {value === "invite" && pendingRequests > 0 && <small className="tab-count">{pendingRequests}</small>}
-                    {value === "feedback" && feedbackCount > 0 && <small className="tab-count">{feedbackCount}</small>}
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
         </nav>
         {readonly && (
           <p className="readonly-banner">
@@ -421,7 +399,7 @@ function ProfessorFeedback({ team, readonly, busy, mutate }) {
               <optgroup label="활동 기록">{team.activities.map((item) => <option key={item.id} value={`activityId:${item.id}`}>{item.title}</option>)}</optgroup>
             </select>
           </Field>
-          <Field label="피드백 내용" hint="팀방에 참여한 모두가 볼 수 있어요.">
+          <Field label="피드백 내용" hint="팀 전체에 남긴 피드백은 모두가 볼 수 있어요. 팀원이나 활동 기록을 선택하면 해당 학생과 교수님만 볼 수 있어요.">
             <textarea name="content" maxLength={2000} required rows={4} />
           </Field>
           <button className="button lime" disabled={busy}>피드백 남기기</button>
@@ -431,7 +409,7 @@ function ProfessorFeedback({ team, readonly, busy, mutate }) {
           <article key={item.id} className="notice">
             <strong>{item.authorName} 교수님</strong>{" "}
             <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleDateString("ko-KR")}</time>
-            {(item.targetName || item.activityTitle) && <p>대상 · {item.targetName || item.activityTitle}</p>}
+            <p>대상 · {item.targetName || item.activityTitle || "팀 전체"}</p>
             <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{item.content}</p>
           </article>
         ))}
@@ -495,47 +473,91 @@ function ResultDownload({ team, activity }) {
 }
 
 function ProjectFinish({ team, me, leader, readonly, mutate, busy, changeTab }) {
+  const { notify } = useUI();
   const project = team.finish;
   const files = team.activities.filter((item) => item.attachment);
-  const result = files.find((item) => item.id === project?.activityId);
+  const result = project?.attachment ? { id: project.attachmentId, attachment: project.attachment } :
+    files.find((item) => item.id === project?.activityId);
+
+  async function saveFinish(event) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const file = fields.get("file");
+    if (file?.size > 5 * 1024 * 1024) {
+      notify("첨부파일은 5MB까지 올릴 수 있어요.");
+      return;
+    }
+    if (file?.size) {
+      await mutate("finish", fields, "마무리 내용을 저장했어요.");
+    } else {
+      fields.delete("file");
+      await mutate("finish", { ...Object.fromEntries(fields), removeAttachment: fields.has("removeAttachment") }, "마무리 내용을 저장했어요.");
+    }
+  }
   return (
     <div className="team-narrow">
+      {leader && !team.finalizedAt && <section className="notice project-finalize">
+        <div>
+          <h2>프로젝트 마무리 확정</h2>
+          <p>확정하면 팀 기록이 잠기고 상호 평가가 열려요. 결과물과 팀 회고는 선택 사항이에요.</p>
+        </div>
+        <button type="button" className="button lime" disabled={busy}
+          onClick={async () => {
+            if (!window.confirm("마무리를 확정하면 할 일, 활동 기록, 회고를 수정할 수 없고 상호 평가가 시작돼요. 확정할까요?")) return;
+            if (await mutate("finalize", {}, "프로젝트를 확정하고 상호 평가를 열었어요.")) changeTab("reviews");
+          }}>마무리 확정하기</button>
+      </section>}
+      {leader && team.finalizedAt && <section className="notice project-finalize">
+        <div>
+          <h2>프로젝트 마무리 확정됨</h2>
+          <p>확정을 취소하면 팀 기록을 다시 수정할 수 있어요. 제출된 평가는 보관돼요.</p>
+        </div>
+        <button type="button" className="button outline" disabled={busy}
+          onClick={() => {
+            const detail = team.evaluationReleased ? "공개된 평가 결과는 잠시 숨겨지고, 다시 확정한 뒤 교수님이 새 공개 일정을 정할 수 있어요." :
+              "상호 평가 제출은 다시 확정할 때까지 멈춰요.";
+            if (window.confirm(`마무리 확정을 취소하고 팀 기록을 다시 수정할까요? ${detail}`))
+              mutate("reopen", {}, "마무리 확정을 취소했어요.");
+          }}>마무리 확정 취소</button>
+      </section>}
       <section className="card stack-form">
         <h1>프로젝트 마무리</h1>
         {project ? <>
-          <h2>최종 결과물</h2>
-          <ResultDownload team={team} activity={result} />
-          {project.link && <a className="underlined" href={project.link} target="_blank" rel="noreferrer">결과물 링크 열기</a>}
-          <h2>팀 회고</h2>
-          <p className="activity-content">{project.reflection}</p>
+          {(result || project.link) && <>
+            <h2>최종 결과물</h2>
+            <ResultDownload team={team} activity={result} />
+            {project.link && <a className="underlined" href={project.link} target="_blank" rel="noreferrer">결과물 링크 열기</a>}
+          </>}
+          {project.reflection && <>
+            <h2>팀 회고 <small>팀장 작성</small></h2>
+            <p className="activity-content">{project.reflection}</p>
+          </>}
         </> : <p className="muted">아직 최종 결과물과 회고가 등록되지 않았어요.</p>}
         {leader && !team.finalizedAt && <details className="disclosure">
           <summary>{project ? "마무리 내용 수정" : "최종 결과물과 회고 등록"}</summary>
-          <form className="stack-form" key={project?.updatedAt} onSubmit={async (event) => {
-            event.preventDefault();
-            await mutate("finish", Object.fromEntries(new FormData(event.currentTarget)), "마무리 내용을 저장했어요.");
-          }}>
-            <Field label="팀방에 올린 파일 또는 결과물 링크">
+          <form className="stack-form" key={project?.updatedAt} onSubmit={saveFinish}>
+            <Field label="최종 결과물 파일 업로드" hint="새 파일을 올리거나 아래의 기존 파일 또는 링크를 사용하세요. 최대 5MB까지 올릴 수 있어요.">
+              <input name="file" type="file" accept=".pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.txt,.csv" />
+            </Field>
+            {files.length > 0 && <Field label="활동 기록에 첨부된 파일">
               <select name="activityId" defaultValue={project?.activityId || ""}>
-                <option value="">파일 선택 안 함</option>
+                <option value="">기존 활동 파일 선택 안 함</option>
                 {files.map((item) => <option key={item.id} value={item.id}>{item.attachment.name} · {item.title}</option>)}
               </select>
-            </Field>
+            </Field>}
+            {project?.attachment && <label className="checkbox-line">
+              <input type="checkbox" name="removeAttachment" />현재 등록된 파일 빼기
+            </label>}
             <Field label="결과물 링크"><input name="link" type="url" maxLength={2000} defaultValue={project?.link} /></Field>
-            <Field label="팀 회고" hint="잘된 점과 다음에 바꿀 점을 남겨 주세요.">
-              <textarea name="reflection" maxLength={4000} required defaultValue={project?.reflection} />
+            <Field label="팀 회고 (팀장 작성)" hint="잘된 점과 다음에 바꿀 점을 남겨 주세요.">
+              <textarea name="reflection" maxLength={4000} defaultValue={project?.reflection} />
             </Field>
             <button className="button lime" disabled={busy}>마무리 내용 저장</button>
           </form>
         </details>}
-        {leader && project && !team.finalizedAt && <button type="button" className="button outline" disabled={busy}
-          onClick={async () => {
-            if (!window.confirm("마무리를 확정하면 할 일, 활동 기록, 회고를 수정할 수 없고 상호 평가가 시작돼요. 확정할까요?")) return;
-            if (await mutate("finalize", {}, "프로젝트를 확정하고 상호 평가를 열었어요.")) changeTab("reviews");
-          }}>마무리 확정하기</button>}
       </section>
       {IS_HOSTED && <section className="card stack-form">
-        <h2>팀원별 회고</h2>
+        <h2>개인 회고</h2>
         {team.members.map((member) => <article key={member.id}>
           <h3>{member.name}</h3>
           <p className="activity-content">{team.reflections?.[member.id]?.text || "아직 회고가 없어요."}</p>
@@ -544,7 +566,7 @@ function ProjectFinish({ team, me, leader, readonly, mutate, busy, changeTab }) 
           event.preventDefault();
           await mutate("reflection", Object.fromEntries(new FormData(event.currentTarget)), "내 회고를 저장했어요.");
         }}>
-          <Field label="내 회고"><textarea name="reflection" required maxLength={4000}
+          <Field label="내 개인 회고"><textarea name="reflection" required maxLength={4000}
             defaultValue={team.reflections?.[me.id]?.text} /></Field>
           <button className="button outline" disabled={busy}>내 회고 저장</button>
         </form>}
@@ -632,6 +654,7 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
   const [expanded, setExpanded] = useState("");
   const [addOpen, setAddOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const canEditDeadline = !team.finalizedAt && (leader || team.viewer.kind === "professor");
   const [preferences, setPreferences] = useState(me?.preferences ?? []);
   const today = localDate();
   const nextMeeting = nextMeetingDate(team, today);
@@ -655,15 +678,17 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
         <div className="today-project-name"><h1>{team.name}</h1><p>{team.topic}</p></div>
         <div><span>최종 제출일</span> <time dateTime={team.deadline}>{team.deadline}</time>{" "}
           <strong className={`today-chip${deadline <= 5 ? " urgent" : ""}`}>{deadline === 0 ? "오늘" : deadline > 0 ? `D-${deadline}` : `D+${-deadline}`}</strong>
-          {!readonly && <div className="today-actions">
+          {(!readonly || canEditDeadline) && <div className="today-actions">
             <button type="button" aria-expanded={scheduleOpen} aria-controls="today-schedule"
-              onClick={() => setScheduleOpen(!scheduleOpen)}>일정 수정</button>
+              onClick={() => setScheduleOpen(!scheduleOpen)}>
+              {leader ? "일정 수정" : canEditDeadline ? "최종 제출일 수정" : "회의 날짜 수정"}
+            </button>
           </div>}
         </div>
         {nextMeeting && <div><span>다음 회의</span> <time dateTime={nextMeeting}>{nextMeeting}</time></div>}
       </header>
-      {!readonly && scheduleOpen && <section id="today-schedule" className="today-task-section">
-        <ScheduleForm {...{ team, busy, mutate }} onSaved={() => setScheduleOpen(false)} />
+      {(!readonly || canEditDeadline) && scheduleOpen && <section id="today-schedule" className="today-task-section">
+        <ScheduleForm {...{ team, busy, mutate, canEditDeadline }} canEditMeeting={!readonly} onSaved={() => setScheduleOpen(false)} />
       </section>}
       <div className="today-grid">
         <aside className="today-aside">
@@ -1312,12 +1337,12 @@ function TaskEdit({ task, team, mutate, busy, canAssign = true }) {
   );
 }
 
-function ScheduleForm({ team, busy, mutate, onSaved }) {
+function ScheduleForm({ team, busy, mutate, onSaved, canEditDeadline = true, canEditMeeting = true }) {
   const nextMeeting = IS_HOSTED ? nextMeetingDate(team, localDate()) : (team.meeting || "");
   async function submit(e) {
     e.preventDefault();
     const result = await mutate(
-      "schedule",
+      canEditMeeting ? "schedule" : "deadline",
       Object.fromEntries(new FormData(e.currentTarget)),
       "일정을 저장했어요.",
     );
@@ -1325,18 +1350,18 @@ function ScheduleForm({ team, busy, mutate, onSaved }) {
   }
   return (
     <form onSubmit={submit} className="stack-form schedule-form">
-      <Field label="최종 제출일">
+      {canEditDeadline && <Field label="최종 제출일">
         <input
           name="deadline"
           type="date"
           required
           defaultValue={team.deadline}
         />
-      </Field>
-      <Field label="다음 회의">
+      </Field>}
+      {canEditMeeting && <Field label="다음 회의">
         <input name="meeting" type="date" defaultValue={nextMeeting} key={nextMeeting} />
-      </Field>
-      {IS_HOSTED && <input type="hidden" name="previousMeeting" value={nextMeeting} />}
+      </Field>}
+      {IS_HOSTED && canEditMeeting && <input type="hidden" name="previousMeeting" value={nextMeeting} />}
       <button className="button lime" disabled={busy}>
         일정 저장
       </button>
@@ -1652,7 +1677,7 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
       {!readonly && (
         <form className="card stack-form profile-form" onSubmit={submit}>
           <h2>내 정보 수정</h2>
-          <div className="form-grid three">
+          <div className={IS_HOSTED ? "profile-name-field" : "form-grid three"}>
             <Field label="이름">
               <input
                 name="name"
@@ -1661,14 +1686,14 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
                 maxLength={40}
               />
             </Field>
-            <Field label="역할">
+            {!IS_HOSTED && <Field label="역할">
               <input
                 name="role"
                 defaultValue={me.role}
                 required
                 maxLength={100}
               />
-            </Field>
+            </Field>}
             {!IS_HOSTED && <Field label="기한">
               <input
                 name="deadline"
@@ -1694,6 +1719,62 @@ function evaluationInputDate(iso) {
   return iso ? new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0, 16) : "";
 }
 
+function addCalendarDays(day, count) {
+  return day ? new Date(Date.parse(day) + count * 86400000).toISOString().slice(0, 10) : "";
+}
+
+function EvaluationScheduleForm({ schedule, mutate, busy }) {
+  const today = localDate();
+  const [storedDate, storedTime] = evaluationInputDate(schedule?.deadlineAt).split("T");
+  const [storedReleaseDay, storedReleaseTime] = evaluationInputDate(schedule?.releaseAt).split("T");
+  const [day, setDay] = useState(storedDate || addCalendarDays(today, 7));
+  const [time, setTime] = useState(storedTime || "23:59");
+  const [releaseRule, setReleaseRule] = useState(() => {
+    if (!schedule || schedule.releaseAt === schedule.deadlineAt) return "deadline";
+    return storedReleaseDay === addCalendarDays(storedDate, 1) && storedReleaseTime === "09:00" ? "morning" : "custom";
+  });
+  const [releaseDay, setReleaseDay] = useState(storedReleaseDay || "");
+  const [releaseTime, setReleaseTime] = useState(storedReleaseTime || "09:00");
+  const deadlineAt = day && time ? `${day}T${time}` : "";
+  const releaseAt = releaseRule === "deadline" ? deadlineAt :
+    releaseRule === "morning" ? (day ? `${addCalendarDays(day, 1)}T09:00` : "") :
+      ((releaseDay || day) && releaseTime ? `${releaseDay || day}T${releaseTime}` : "");
+  const format = (value) => evaluationDateFormat.format(new Date(value + ":00+09:00"));
+  return <form className="stack-form" onSubmit={(event) => {
+    event.preventDefault();
+    mutate("evaluationschedule", { deadlineAt, releaseAt }, "평가 일정을 저장했어요.");
+  }}>
+    <Field label="평가 마감일" hint="달력에서 날짜를 선택해 주세요. 한국 시간 기준이에요.">
+      <input type="date" required min={storedDate && storedDate < today ? storedDate : today} value={day}
+        onChange={(event) => setDay(event.target.value)} />
+    </Field>
+    <details className="disclosure">
+      <summary>마감 시간 변경 · {time || "시간 선택"}</summary>
+      <Field label="마감 시간"><input type="time" required value={time}
+        onChange={(event) => setTime(event.target.value)} /></Field>
+    </details>
+    <Field label="학생에게 익명 결과 공개">
+      <select value={releaseRule} onChange={(event) => setReleaseRule(event.target.value)}>
+        <option value="deadline">마감과 동시에</option>
+        <option value="morning">마감 다음 날 오전 9시</option>
+        <option value="custom">공개 일시 직접 선택</option>
+      </select>
+    </Field>
+    {releaseRule === "custom" && <div className="form-grid">
+      <Field label="공개 날짜"><input type="date" required min={day} value={releaseDay || day}
+        onChange={(event) => setReleaseDay(event.target.value)} /></Field>
+      <Field label="공개 시간"><input type="time" required value={releaseTime}
+        onChange={(event) => setReleaseTime(event.target.value)} /></Field>
+    </div>}
+    {deadlineAt && releaseAt && <div className="notice">
+      <p>평가 마감 · {format(deadlineAt)}</p>
+      <p>결과 공개 · {format(releaseAt)}</p>
+    </div>}
+    {releaseAt && deadlineAt && releaseAt < deadlineAt && <ErrorText>결과 공개는 마감과 같거나 그 이후여야 해요.</ErrorText>}
+    <button className="button outline" disabled={busy || !deadlineAt || !releaseAt || releaseAt < deadlineAt}>평가 일정 저장</button>
+  </form>;
+}
+
 function EvaluationSchedule({ team, readonly, mutate, busy }) {
   const schedule = team.evaluationSchedule;
   return <section className="card stack-form">
@@ -1703,17 +1784,8 @@ function EvaluationSchedule({ team, readonly, mutate, busy }) {
         <dt>평가 마감</dt><dd>{evaluationDateFormat.format(new Date(schedule.deadlineAt))}</dd>
         <dt>결과 공개</dt><dd>{evaluationDateFormat.format(new Date(schedule.releaseAt))}</dd>
       </dl> : <p>교수님이 평가 마감과 결과 공개 일시를 정할 수 있어요.</p>}
-      {readonly && !team.evaluationReleased && <form className="stack-form" key={schedule?.deadlineAt + "|" + schedule?.releaseAt}
-        onSubmit={(event) => {
-          event.preventDefault();
-          mutate("evaluationschedule", Object.fromEntries(new FormData(event.currentTarget)), "평가 일정을 저장했어요.");
-        }}>
-        <Field label="평가 마감 (한국 시간)"><input name="deadlineAt" type="datetime-local"
-          required defaultValue={evaluationInputDate(schedule?.deadlineAt)} /></Field>
-        <Field label="학생에게 익명 결과 공개 (한국 시간)"><input name="releaseAt" type="datetime-local"
-          required defaultValue={evaluationInputDate(schedule?.releaseAt)} /></Field>
-        <button className="button outline" disabled={busy}>평가 일정 저장</button>
-      </form>}
+      {readonly && !team.evaluationReleased && <EvaluationScheduleForm key={schedule?.deadlineAt + "|" + schedule?.releaseAt}
+        {...{ schedule, mutate, busy }} />}
     </>}
   </section>;
 }
@@ -1723,7 +1795,7 @@ function EvaluationProgress({ team }) {
   const required = Math.max(0, memberIds.size - 1);
   const submissions = new Map();
   for (const { authorId, targetId, createdAt } of team.evaluations) {
-    if (createdAt < team.finalizedAt || authorId === targetId ||
+    if (createdAt < (team.evaluationStartedAt || team.finalizedAt) || authorId === targetId ||
         !memberIds.has(authorId) || !memberIds.has(targetId)) continue;
     if (!submissions.has(authorId)) submissions.set(authorId, new Set());
     submissions.get(authorId).add(targetId);
@@ -1823,6 +1895,13 @@ function SelfAssessments({ team, readonly, mutate, busy }) {
 function Reviews({ team, me, readonly, mutate, busy }) {
   const targets = team.members.filter((m) => m.id !== me?.id);
   const [targetId, setTargetId] = useState(targets[0]?.id || "");
+  const [studentFilter, setStudentFilter] = useState("");
+  const students = new Map(team.members.map(({ id, name }) => [id, name]));
+  if (readonly) for (const evaluation of team.evaluations) {
+    if (!students.has(evaluation.targetId)) students.set(evaluation.targetId, evaluation.targetName);
+  }
+  const displayedEvaluations = readonly && studentFilter ?
+    team.evaluations.filter((evaluation) => evaluation.targetId === studentFilter) : team.evaluations;
   async function submit(e) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -1850,11 +1929,17 @@ function Reviews({ team, me, readonly, mutate, busy }) {
             ? "팀 전체의 평가를 학점 산정에 참고할 수 있어요."
             : "교수님은 작성자를 확인할 수 있어요. 공개일이 되면 평가를 받은 팀원도 이름 없이 점수와 의견을 볼 수 있어요."}
         </p>
-        {!team.evaluations.length ? (
-          <Empty icon={Users} title="아직 작성된 평가가 없어요." />
+        {readonly && <Field label="평가받은 학생">
+          <select value={studentFilter} onChange={(event) => setStudentFilter(event.target.value)}>
+            <option value="">학생 전체</option>
+            {[...students].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </Field>}
+        {!displayedEvaluations.length ? (
+          <Empty icon={Users} title={studentFilter ? "이 학생에게 제출된 평가가 없어요." : "아직 작성된 평가가 없어요."} />
         ) : (
           <div className="evaluation-list">
-            {team.evaluations.map((e) => (
+            {displayedEvaluations.map((e) => (
               <article className="evaluation" key={e.id}>
                 <h3>
                   {e.targetName}{" "}

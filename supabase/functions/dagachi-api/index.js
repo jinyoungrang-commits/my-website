@@ -270,6 +270,12 @@ function storage() {
       });
       if (!saved) concurrent();
     },
+    async leaveTeam(team, accountId) {
+      const saved = await rest("rpc/dagachi_leave_team", {}, "POST", {
+        p_account: accountId, p_team: team, p_revision: revision,
+      });
+      if (!saved) concurrent();
+    },
     async save(team) {
       const changed = await rest("dagachi_teams", { id: `eq.${team.id}`, revision: `eq.${revision}` },
         "PATCH", { data: team, revision: revision + 1 });
@@ -377,7 +383,8 @@ Deno.serve(async (req) => {
     const download = /^\/api\/teams\/([a-f0-9]+)\/attachments\/([a-f0-9]+)$/.exec(path);
     if (download && req.method === "GET") {
       const team = await api(req, `/api/teams/${download[1]}`, {}, uid);
-      const file = team.activities.find((activity) => activity.id === download[2])?.attachment;
+      const file = team.finish?.attachmentId === download[2] ? team.finish.attachment :
+        team.activities.find((activity) => activity.id === download[2])?.attachment;
       if (!file) fail("첨부파일을 찾을 수 없어요.", 404);
       const result = await storedObject(`authenticated/${attachmentBucket}/${file.path}`);
       if (!result.ok || !result.body) fail("파일을 내려받지 못했어요.", 502);
@@ -386,11 +393,12 @@ Deno.serve(async (req) => {
         "Content-Disposition": "attachment", "X-Content-Type-Options": "nosniff",
       } });
     }
-    const upload = /^\/api\/teams\/([a-f0-9]+)\/activity$/.exec(path);
+    const upload = /^\/api\/teams\/([a-f0-9]+)\/(activity|finish)$/.exec(path);
     if (upload && req.method === "POST" && req.headers.get("content-type")?.startsWith("multipart/form-data;")) {
       const team = await api({ method: "GET" }, `/api/teams/${upload[1]}`, {}, uid);
       if (team.finalizedAt) fail("마무리를 확정한 팀방의 기록은 수정할 수 없어요.", 409);
       if (team.viewer.kind === "professor") fail("교수님은 열람만 할 수 있어요.", 403);
+      if (upload[2] === "finish" && team.viewer.kind !== "leader") fail("팀장만 마무리 내용을 저장할 수 있어요.", 403);
       const form = await readAttachmentForm(req);
       const file = form.get("file");
       if (!(file instanceof File) || !file.size) fail("첨부파일을 선택해 주세요.");
@@ -404,10 +412,11 @@ Deno.serve(async (req) => {
       });
       if (!uploaded.ok) fail("파일을 올리지 못했어요. 잠시 후 다시 시도해 주세요.", 502);
       try {
-        const result = await api(req, path, {
+        const fields = upload[2] === "finish" ? { link: form.get("link"), reflection: form.get("reflection") } : {
           title: form.get("title"), content: form.get("content"), taskId: form.get("taskId"),
           linkedTaskId: form.get("linkedTaskId"), link: form.get("link"),
-        }, uid, attachment);
+        };
+        const result = await api(req, path, fields, uid, attachment);
         return new Response(JSON.stringify(result), { headers });
       } catch (error) {
         if (error.status >= 400 && error.status < 500) {

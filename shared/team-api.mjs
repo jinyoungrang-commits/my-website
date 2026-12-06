@@ -1,5 +1,6 @@
 import { teamNews } from "./team-news.mjs";
 import { meetingDates, nextMeetingDate } from "./team-schedule.mjs";
+import { feedbackForViewer } from "./team-feedback.mjs";
 
 const koreaDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
@@ -39,6 +40,14 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     team.meetings = [...new Set(dates)].sort();
     if (team.meetings.length > 200) fail("회의는 200개까지 등록할 수 있어요.");
     team.meeting = nextMeetingDate(team, koreaDate.format(new Date()));
+  }
+  function archiveMember(team, member) {
+    team.members = team.members.filter(({ id }) => id !== member.id);
+    team.formerMembers ||= [];
+    team.formerMembers.push({ id: member.id, name: member.name });
+    for (const task of team.tasks) {
+      if (task.assigneeId === member.id && task.status !== "done") task.assigneeId = null;
+    }
   }
   const evaluationTime = (value) => {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))
@@ -108,6 +117,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     delete result.recoveryHash;
     if (store) {
       result.news = teamNews(team, auth);
+      result.feedback = feedbackForViewer(team, auth);
       const now = Date.now();
       result.evaluationOpen = Boolean(team.finalizedAt) &&
         !(now >= Date.parse(team.evaluationSchedule?.deadlineAt));
@@ -135,7 +145,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         .map(({ authorId, authorName, privateComment, ...evaluation }) => evaluation);
       if (result.evaluationReleased) {
         result.receivedEvaluations = team.evaluations
-          .filter(({ targetId, createdAt }) => targetId === auth.member_id && createdAt >= team.finalizedAt)
+          .filter(({ targetId, createdAt }) => targetId === auth.member_id && createdAt >= (team.evaluationStartedAt || team.finalizedAt))
           .map(({ scores, comment }) => ({ scores, comment }))
           .sort((a, b) => a.scores.join().localeCompare(b.scores.join()) || a.comment.localeCompare(b.comment));
       }
@@ -354,6 +364,33 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       await save(team);
       return view(team, auth, accountId);
     }
+    if (store && action === "leave") {
+      if (auth.kind === "leader") fail("팀장은 팀방에서 나갈 수 없어요.", 403);
+      if (auth.kind === "professor") {
+        if (team.professorRequests?.[accountId]?.status !== "approved") fail("승인된 팀방만 나갈 수 있어요.", 403);
+        delete team.professorRequests[accountId];
+      } else {
+        const member = team.members.find(({ id }) => id === auth.member_id);
+        if (!member) fail("팀방 참여 정보를 찾을 수 없어요.", 404);
+        if (team.finalizedAt) {
+          team.departedAfterFinalizing ||= [];
+          team.departedAfterFinalizing.push(member.id);
+        } else {
+          archiveMember(team, member);
+        }
+      }
+      await store.leaveTeam(team, accountId);
+      return { ok: true };
+    }
+    if (store && action === "deadline") {
+      const approvedProfessor = auth.kind === "professor" && team.professorRequests?.[accountId]?.status === "approved";
+      if (auth.kind !== "leader" && !approvedProfessor)
+        fail("팀장과 열람 권한을 받은 교수님만 최종 제출일을 변경할 수 있어요.", 403);
+      if (team.finalizedAt) fail("마무리를 확정한 팀방의 최종 제출일은 변경할 수 없어요.", 409);
+      team.deadline = date(input.deadline);
+      await save(team);
+      return view(team, auth, accountId);
+    }
     if (store && action === "feedback") {
       const professor = team.professorRequests?.[accountId];
       if (auth.kind !== "professor" || professor?.status !== "approved")
@@ -369,27 +406,22 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         id: id(),
         authorName: professor.name,
         content,
-        ...(member ? { targetName: member.name } : {}),
-        ...(activity ? { activityTitle: activity.title } : {}),
+        ...(member ? { targetName: member.name, recipientId: member.id } : {}),
+        ...(activity ? { activityTitle: activity.title, recipientId: activity.authorId } : {}),
         createdAt: new Date().toISOString(),
       });
       await save(team);
       return view(team, auth, accountId);
     }
     if (auth.kind === "professor") fail("교수님은 열람만 할 수 있어요.", 403);
-    if (store && team.finalizedAt && !["evaluation", "selfassessment", "professor", "invites", "recovery", "finalize"].includes(action))
+    if (store && team.finalizedAt && !["evaluation", "selfassessment", "professor", "invites", "recovery", "finalize", "reopen"].includes(action))
       fail("마무리를 확정한 팀방의 기록은 수정할 수 없어요.", 409);
     const me = team.members.find((m) => m.id === auth.member_id);
     if (store && action === "removemember") {
       if (auth.kind !== "leader") fail("팀장만 팀원을 내보낼 수 있어요.", 403);
       const removed = team.members.find((member) => member.id === input.memberId && !member.leader);
       if (!removed) fail("내보낼 팀원을 찾을 수 없어요.", 404);
-      team.members = team.members.filter((member) => member.id !== removed.id);
-      team.formerMembers ||= [];
-      team.formerMembers.push({ id: removed.id, name: removed.name });
-      team.tasks.forEach((task) => {
-        if (task.assigneeId === removed.id && task.status !== "done") task.assigneeId = null;
-      });
+      archiveMember(team, removed);
       team.memberCode = "M-" + randomHex(8).toUpperCase();
       await store.removeMember(team, accountId, removed.id);
       return view(team, auth, accountId);
@@ -448,25 +480,44 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         loads[member.id]++;
       });
       team.assigned = true;
+    } else if (store && action === "reopen") {
+      if (auth.kind !== "leader") fail("팀장만 마무리 확정을 취소할 수 있어요.", 403);
+      if (!team.finalizedAt) return view(team, auth, accountId);
+      team.evaluationStartedAt ||= team.finalizedAt;
+      delete team.finalizedAt;
+      for (const member of [...team.members]) {
+        if (team.departedAfterFinalizing?.includes(member.id)) archiveMember(team, member);
+      }
+      delete team.departedAfterFinalizing;
     } else if (store && action === "finalize") {
       if (auth.kind !== "leader") fail("팀장만 프로젝트 마무리를 확정할 수 있어요.", 403);
       if (team.finalizedAt) return view(team, auth, accountId);
-      if (!team.finish) fail("최종 결과물과 팀 회고를 먼저 저장해 주세요.", 409);
       team.finalizedAt = new Date().toISOString();
+      team.evaluationStartedAt ||= team.finalizedAt;
+      if (Date.now() >= Date.parse(team.evaluationSchedule?.deadlineAt)) delete team.evaluationSchedule;
     } else if (store && action === "finish") {
       if (auth.kind !== "leader") fail("팀장만 마무리 내용을 저장할 수 있어요.", 403);
-      const activityId = text(input.activityId || "", "결과물", 40, true);
+      const previous = team.finish;
+      const activityId = attachment ? "" : text(input.activityId || "", "결과물", 40, true);
+      const keepsAttachment = !activityId && input.removeAttachment !== true && previous?.attachment;
+      const file = attachment || (keepsAttachment ? previous.attachment : null);
       const link = text(input.link || "", "최종 결과물 링크", 2000, true);
       if (activityId && !team.activities.some((item) => item.id === activityId && item.attachment))
         fail("팀방에 첨부된 결과물을 선택해 주세요.");
       if (link && !URL.canParse(link)) fail("올바른 결과물 링크를 입력해 주세요.");
       if (link && !["http:", "https:"].includes(new URL(link).protocol))
         fail("http 또는 https 링크를 입력해 주세요.");
-      if (!activityId && !link) fail("최종 결과물 파일이나 링크를 추가해 주세요.");
+      const reflection = text(input.reflection ?? "", "팀 회고", 4000, true);
+      if (!activityId && !link && !file && !reflection && !previous) fail("저장할 파일, 링크 또는 팀 회고를 추가해 주세요.");
       team.finish = {
-        activityId, link, reflection: text(input.reflection, "팀 회고", 4000),
+        activityId, link, reflection,
+        ...(file ? { attachment: file, attachmentId: attachment ? id() : previous.attachmentId } : {}),
         updatedAt: new Date().toISOString(),
       };
+      await save(team);
+      if (previous?.attachment && previous.attachment.path !== file?.path)
+        await store.removeAttachment?.(previous.attachment.path);
+      return view(team, auth, accountId);
     } else if (store && action === "workdocument") {
       const title = text(input.title, "문서 제목", 100);
       team.workDocuments ||= [];
@@ -646,7 +697,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       }
     } else if (action === "profile") {
       me.name = text(input.name, "이름", 40);
-      me.role = text(input.role, "역할", 100);
+      if (!store || input.role !== undefined) me.role = text(input.role, "역할", 100);
       if (!store) me.deadline = date(input.deadline);
     } else if (store && action === "meeting") {
       const selected = date(input.date);
@@ -655,15 +706,21 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
     } else if (action === "schedule") {
       if (!store && auth.kind !== "leader")
         fail("팀장만 팀 일정을 변경할 수 있어요.", 403);
-      team.deadline = date(input.deadline);
-      const next = input.meeting ? date(input.meeting) : "";
+      if (input.deadline !== undefined || !store) {
+        if (auth.kind !== "leader" && input.deadline !== team.deadline)
+          fail("팀장과 열람 권한을 받은 교수님만 최종 제출일을 변경할 수 있어요.", 403);
+        team.deadline = date(input.deadline);
+      }
       if (store) {
-        const previous = input.previousMeeting === undefined ? team.meeting :
-          input.previousMeeting ? date(input.previousMeeting) : "";
-        const dates = meetingDates(team).filter((item) => item !== previous);
-        setMeetings(team, next ? [...dates, next] : dates);
+        if (input.meeting !== undefined) {
+          const next = input.meeting ? date(input.meeting) : "";
+          const previous = input.previousMeeting === undefined ? team.meeting :
+            input.previousMeeting ? date(input.previousMeeting) : "";
+          const dates = meetingDates(team).filter((item) => item !== previous);
+          setMeetings(team, next ? [...dates, next] : dates);
+        }
       } else {
-        team.meeting = next;
+        team.meeting = input.meeting ? date(input.meeting) : "";
       }
     } else if (action === "evaluation" || (store && action === "selfassessment")) {
       if (store && !team.finalizedAt) fail("프로젝트 마무리가 확정되면 평가할 수 있어요.", 409);

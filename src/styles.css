@@ -1113,30 +1113,23 @@ input[type="checkbox"]:disabled {
   flex-wrap: wrap;
   overflow: visible;
 }
-.team-more { position: relative; }
-.team-more summary {
-  cursor: pointer;
-  padding: 13px 16px;
-  color: #344823;
-  white-space: nowrap;
+.project-finalize {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
 }
-.team-more-options {
-  position: absolute;
-  z-index: 2;
-  top: 100%;
-  right: 0;
-  display: grid;
-  min-width: max-content;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 4px;
-  box-shadow: 0 6px 20px #0002;
+.project-finalize p { margin-top: 6px; }
+.profile-name-field { max-width: 28rem; }
+.recent-room-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.team-more-options button { text-align: left; }
-@media (max-width: 560px) {
-  .team-more-options { right: auto; left: 0; }
-}
+.recent-room-row .recent-room { min-width: 0; flex: 1; }
+.recent-room-row .text-button { flex-shrink: 0; padding-inline: 8px; }
 .team-narrow {
   max-width: 833px;
   margin-inline: auto;

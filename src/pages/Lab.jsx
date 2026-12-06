@@ -20,6 +20,8 @@ import { IS_BROWSER_DEMO, IS_HOSTED } from "../config";
 
 export function Lab() {
   const navigate = useNavigate();
+  const { notify } = useUI();
+  const [leavingId, setLeavingId] = useState("");
   const [recoveryError, setRecoveryError] = useState("");
   const [recovering, setRecovering] = useState(false);
   const [image, setImage] = useState(null);
@@ -59,14 +61,27 @@ export function Lab() {
   function roomLinks(items) {
     return items.map((room) => {
       const days = room.deadline ? daysUntil(room.deadline) : null;
-      return <Link className="recent-room" key={room.id} to={`/lab/team/${room.id}`}>
-        <span>{room.name}<small>
-          {room.kind === "professor" ? "교수님" : room.kind === "leader" ? "팀장" : "팀원"}
-          {days !== null && !room.finalizedAt && ` · ${days === 0 ? "오늘 마감" : days > 0 ? `D-${days}` : `D+${-days}`}`}
-          {mine && !room.finalizedAt && room.kind !== "professor" && ` · 남은 내 할 일 ${room.remainingTasks ?? 0}개`}
-          {room.unread?.length > 0 && <strong className="tab-count">새 소식</strong>}
-        </small></span><Arrow />
-      </Link>;
+      return <div className="recent-room-row" key={room.id}>
+        <Link className="recent-room" to={`/lab/team/${room.id}`}>
+          <span>{room.name}<small>
+            {room.kind === "professor" ? "교수님" : room.kind === "leader" ? "팀장" : "팀원"}
+            {days !== null && !room.finalizedAt && ` · ${days === 0 ? "오늘 마감" : days > 0 ? `D-${days}` : `D+${-days}`}`}
+            {mine && !room.finalizedAt && room.kind !== "professor" && ` · 남은 내 할 일 ${room.remainingTasks ?? 0}개`}
+            {room.unread?.length > 0 && <strong className="tab-count">새 소식</strong>}
+          </small></span><Arrow />
+        </Link>
+        {mine && room.kind !== "leader" && <button type="button" className="text-button"
+          aria-label={`${room.name} 팀방 나가기`} disabled={Boolean(leavingId)} onClick={async () => {
+            if (!window.confirm(`'${room.name}' 팀방에서 나갈까요? 이미 남긴 기록은 팀방에 보관돼요.`)) return;
+            setLeavingId(room.id);
+            try {
+              await request(`/api/teams/${room.id}/leave`, {});
+              setRooms((current) => current.filter(({ id }) => id !== room.id));
+              notify("팀방에서 나왔어요.");
+            } catch (error) { notify(error.message); }
+            finally { setLeavingId(""); }
+          }}>{leavingId === room.id ? "나가는 중…" : "나가기"}</button>}
+      </div>;
     });
   }
   return (
