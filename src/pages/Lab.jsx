@@ -17,6 +17,7 @@ import {
 } from "../main";
 import { request, remember, savedRooms, sampleTasks, localDate, daysUntil } from "../api";
 import { IS_BROWSER_DEMO, IS_HOSTED } from "../config";
+import { rolePreferences } from "../../shared/team-roles.mjs";
 
 export function Lab() {
   const navigate = useNavigate();
@@ -315,6 +316,28 @@ export function Plan() {
   );
 }
 
+function InitialTeamMemberFields() {
+  const [selected, setSelected] = useState([]);
+  return <>
+    <Field label="학과 (선택)" hint="같은 팀방의 팀원과 승인된 교수님이 볼 수 있어요.">
+      <input name="department" maxLength={60} placeholder="예: 경영학과" />
+    </Field>
+    <fieldset className="onboarding-preferences">
+      <legend>선호 역할 (선택, 최대 2개)</legend>
+      <div className="preferences">
+        {rolePreferences.map((role) => (
+          <label key={role} className={`preference${selected.includes(role) ? " chosen" : ""}`}>
+            <input type="checkbox" name="preferences" value={role} checked={selected.includes(role)}
+              disabled={selected.length >= 2 && !selected.includes(role)}
+              onChange={(event) => setSelected(event.target.checked ? [...selected, role] : selected.filter((item) => item !== role))} />
+            {role}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  </>;
+}
+
 export function NewTeam() {
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState("");
@@ -322,12 +345,14 @@ export function NewTeam() {
   const navigate = useNavigate();
   async function create(e) {
     e.preventDefault();
-    const values = Object.fromEntries(new FormData(e.currentTarget));
+    const form = new FormData(e.currentTarget);
+    const values = Object.fromEntries(form);
     setBusy(true);
     setError("");
     try {
       const result = await request("/api/teams", {
         ...values,
+        ...(IS_HOSTED ? { preferences: form.getAll("preferences") } : {}),
         consent,
         size: Number(values.size),
       });
@@ -353,7 +378,7 @@ export function NewTeam() {
         </h1>
         <p className="intro">팀방을 만들고, 함께할 팀원을 초대해 보세요.</p>
         <form className="card stack-form" onSubmit={create}>
-          <p className="helper">아래 항목은 모두 필수예요.</p>
+          <p className="helper">{IS_HOSTED ? "선택 항목은 비워도 돼요." : "아래 항목은 모두 필수예요."}</p>
           <Field label="팀 이름">
             <input
               name="name"
@@ -399,6 +424,7 @@ export function NewTeam() {
               autoComplete="name"
             />
           </Field>
+          {IS_HOSTED && <InitialTeamMemberFields />}
           <Consent checked={consent} onChange={setConsent} />
           <ErrorText>{error}</ErrorText>
           <button className="button lime" disabled={!consent || busy}>
@@ -475,7 +501,8 @@ export function Join() {
     setBusy(true);
     setError("");
     setVerification("");
-    const name = new FormData(e.currentTarget).get("name");
+    const form = new FormData(e.currentTarget);
+    const name = form.get("name");
     try {
       const cleanedCode = code.trim().toUpperCase();
       if (!cleanedCode.startsWith(professor ? "P-" : "M-"))
@@ -484,7 +511,10 @@ export function Join() {
             ? "교수님용 초대 코드(P-)를 입력해 주세요."
             : "팀원용 초대 코드(M-)를 입력해 주세요.",
         );
-      const result = await request("/api/join", { code: cleanedCode, name, consent });
+      const result = await request("/api/join", {
+        code: cleanedCode, name, consent,
+        ...(IS_HOSTED && !professor ? { department: form.get("department"), preferences: form.getAll("preferences") } : {}),
+      });
       if (result.pending) {
         setVerification(result.verification);
         setPendingCode(cleanedCode);
@@ -588,6 +618,7 @@ export function Join() {
               />
             </Field>
           )}
+          {IS_HOSTED && !professor && <InitialTeamMemberFields />}
           {!professor && <Consent checked={consent} onChange={setConsent} />}
           <ErrorText>{error}</ErrorText>
           <button

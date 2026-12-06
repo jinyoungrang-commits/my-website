@@ -247,6 +247,44 @@ test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한
   assert.equal(reflected.reflections.other.text, "발표를 맡았어요.");
   await assert.rejects(update("reflection", { reflection: "평가" }, "professor"), { status: 403 });
 });
+test("팀방 생성과 첫 입장에 선택한 학과와 선호 역할을 저장한다", async () => {
+  const memberships = new Map();
+  let team;
+  let sequence = 0;
+  const api = createApi(null, {
+    accountTeams: true,
+    randomHex: (size) => (++sequence).toString(16).padStart(size * 2, "0"),
+    store: {
+      findInvite: async () => ({ data: structuredClone(team) }),
+      membership: async (account) => memberships.get(account),
+      participate: async (updated, membership, account) => {
+        team = structuredClone(updated);
+        memberships.set(account, membership);
+      },
+    },
+  });
+  const post = (path, input, account) => api({ method: "POST" }, path, input, account);
+  const created = await post("/api/teams", {
+    consent: true, name: "마케팅 3조", topic: "팀플", deadline: "2030-01-02", size: 4,
+    memberName: "팀장", department: " 경영학과 ", preferences: ["PPT", "자료조사"],
+  }, "leader");
+  assert.equal(created.team.members[0].department, "경영학과");
+  assert.equal(created.team.members[0].role, "PPT · 자료조사");
+  const join = { code: team.memberCode, name: "팀원", consent: true };
+  await assert.rejects(post("/api/join", { ...join, preferences: ["PPT", "PPT"] }, "member"), { status: 400 });
+  await assert.rejects(post("/api/join", { ...join, department: "a".repeat(61) }, "member"), { status: 400 });
+  assert.equal(memberships.has("member"), false);
+  const joined = await post("/api/join", { ...join, department: "시각디자인학과", preferences: ["발표"] }, "member");
+  assert.equal(joined.team.members[1].department, "시각디자인학과");
+  assert.deepEqual(joined.team.members[1].preferences, ["발표"]);
+  assert.equal(joined.team.members[1].role, "발표");
+  const rejoined = await post("/api/join", { ...join, department: "다른 학과" }, "member");
+  assert.equal(rejoined.team.members[1].department, "시각디자인학과");
+  const optional = await post("/api/join", join, "another");
+  assert.equal(optional.team.members[2].department, undefined);
+  assert.deepEqual(optional.team.members[2].preferences, []);
+});
+
 test("초대 링크의 재입장 확인은 참여 정보를 변경하지 않는다", async () => {
   const team = {
     id: "team", memberCode: "M-123", professorCode: "P-123",

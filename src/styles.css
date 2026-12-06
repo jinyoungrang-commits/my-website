@@ -1122,7 +1122,7 @@ input[type="checkbox"]:disabled {
   margin-bottom: 18px;
 }
 .project-finalize p { margin-top: 6px; }
-.profile-department-field { max-width: 28rem; }
+.profile-name-field { max-width: 28rem; }
 .recent-room-row {
   display: flex;
   align-items: center;
@@ -1350,6 +1350,23 @@ input[type="checkbox"]:disabled {
 }
 .preference:has(input:disabled) {
   opacity: 0.55;
+}
+.onboarding-preferences {
+  border: 0;
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
+}
+.onboarding-preferences legend {
+  font-weight: 600;
+  margin-bottom: 8px;
+  padding: 0;
+}
+.onboarding-preferences .preferences { margin: 0; }
+.onboarding-preferences .preference {
+  font-size: 14px;
+  gap: 7px;
+  padding: 8px 12px;
 }
 .waiting-card > h2 {
   font-size: 25px;

@@ -20,6 +20,7 @@ import { request, tokenFor, daysUntil, localDate, downloadAttachment } from "../
 import { IS_BROWSER_DEMO, IS_HOSTED, inviteUrl, logoUrl } from "../config";
 import { unreadTopics } from "../../shared/team-news.mjs";
 import { completedTaskTime, meetingDates, nextMeetingDate } from "../../shared/team-schedule.mjs";
+import { rolePreferences } from "../../shared/team-roles.mjs";
 
 const tabs = [
   ["members", "팀원과 역할"],
@@ -191,7 +192,7 @@ export function Team() {
             {team.finalizedAt && <p className="readonly-banner">프로젝트 마무리가 확정되어 팀 기록을 수정할 수 없어요.</p>}
             {tab === "today" && (IS_HOSTED ? <TodayDashboard {...recordView} /> : <Today {...shared} />)}
             {tab === "activity" && <Activity {...recordView} />}
-            {tab === "members" && <Members {...shared} />}
+            {tab === "members" && <Members {...recordView} />}
             {tab === "workspace" && <TeamWorkspace {...recordView} />}
             {tab === "reviews" && <Reviews {...shared} />}
             {tab === "feedback" && <ProfessorFeedback {...shared} />}
@@ -725,7 +726,7 @@ function TodayDashboard({ team, me, leader, readonly, mutate, busy }) {
             <div className="stack-form">
               <h2>하고 싶은 역할</h2>
               <div className="preferences">
-                {["자료조사", "아이디어", "PPT", "발표", "상관없음"].map((value) => (
+                {rolePreferences.map((value) => (
                   <label key={value} className={`preference ${preferences.includes(value) ? "chosen" : ""}`}>
                     <input type="checkbox" checked={preferences.includes(value)}
                       disabled={!preferences.includes(value) && preferences.length >= 2}
@@ -874,7 +875,7 @@ function Today({ team, me, leader, readonly, mutate, busy, changeTab }) {
               </h2>
               <p className="muted">1~2개만 골라 주세요.</p>
               <div className="preferences">
-                {["자료조사", "아이디어", "PPT", "발표", "상관없음"].map(
+                {rolePreferences.map(
                   (value) => (
                     <label
                       className={`preference ${selected.includes(value) ? "chosen" : ""}`}
@@ -1608,7 +1609,6 @@ function Activity({ team, me, readonly, mutate, busy }) {
 }
 function Members({ team, me, leader, readonly, mutate, busy }) {
   const [removing, setRemoving] = useState(null);
-  const recordsLocked = IS_HOSTED && Boolean(team.finalizedAt);
   async function submit(e) {
     e.preventDefault();
     await mutate(
@@ -1636,7 +1636,7 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
                 {team.activities.filter((a) => a.authorId === member.id).length}
                 개
               </p>
-              {IS_HOSTED && leader && !recordsLocked && !member.leader && (
+              {IS_HOSTED && leader && !member.leader && (
                 removing === member.id ? (
                   <div className="stack-form">
                     <p className="helper">팀방 접근을 해제하고 기존 팀원 초대 링크를 만료시켜요. 활동 기록은 남아요.</p>
@@ -1659,18 +1659,15 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
       {!readonly && me && (
         <form className="card stack-form profile-form" onSubmit={submit}>
           <h2>내 정보 수정</h2>
-          <div className={recordsLocked ? "profile-department-field" : IS_HOSTED ? "form-grid" : "form-grid three"}>
-            {!recordsLocked && <Field label="이름">
+          <div className={IS_HOSTED ? "profile-name-field" : "form-grid three"}>
+            <Field label="이름">
               <input
                 name="name"
                 defaultValue={me.name}
                 required
                 maxLength={40}
               />
-            </Field>}
-            {IS_HOSTED && <Field label="학과 (선택)" hint="같은 팀방의 팀원과 승인된 교수님이 볼 수 있어요.">
-              <input name="department" defaultValue={me.department} maxLength={60} placeholder="예: 경영학과" />
-            </Field>}
+            </Field>
             {!IS_HOSTED && <Field label="역할">
               <input
                 name="role"

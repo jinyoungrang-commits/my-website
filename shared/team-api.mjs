@@ -1,6 +1,7 @@
 import { teamNews } from "./team-news.mjs";
 import { meetingDates, nextMeetingDate } from "./team-schedule.mjs";
 import { feedbackForViewer } from "./team-feedback.mjs";
+import { rolePreferences } from "./team-roles.mjs";
 
 const koreaDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit",
@@ -13,7 +14,6 @@ export const fail = (message, status = 400) => {
 };
 
 export function createApi(db, { randomHex, hashToken, accountTeams = false, store }) {
-  const preferences = ["자료조사", "아이디어", "PPT", "발표", "상관없음"];
   const id = () => randomHex(10);
   const hash = hashToken;
   const inviteLifetime = 7 * 24 * 60 * 60 * 1000;
@@ -27,6 +27,22 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       fail(`${name}을(를) 확인해 주세요.`);
     return value.trim();
   };
+  function selectedPreferences(value, optional = false) {
+    const selected = value === undefined && optional ? [] : value;
+    if (!Array.isArray(selected) || (!optional && selected.length < 1) || selected.length > 2 ||
+        new Set(selected).size !== selected.length || selected.some((item) => !rolePreferences.includes(item)))
+      fail("선호하는 일을 1~2개 선택해 주세요.");
+    return selected;
+  }
+  function initialMemberDetails(input) {
+    const preferences = store ? selectedPreferences(input.preferences, true) : [];
+    const department = store && input.department !== undefined ? text(input.department, "학과", 60, true) : "";
+    return {
+      role: preferences.length ? preferences.join(" · ") : "선호 선택 중",
+      preferences,
+      ...(department ? { department } : {}),
+    };
+  }
   const date = (value) => {
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(value || "") ||
@@ -217,9 +233,8 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
           {
             id: memberId,
             name: text(input.memberName, "내 이름", 40),
-            role: "선호 선택 중",
+            ...initialMemberDetails(input),
             deadline,
-            preferences: [],
             leader: true,
           },
         ],
@@ -289,9 +304,8 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         team.members.push({
           id: memberId,
           name: text(input.name, "내 이름", 40),
-          role: "선호 선택 중",
+          ...initialMemberDetails(input),
           deadline: team.deadline,
-          preferences: [],
           leader: false,
         });
       }
@@ -450,16 +464,8 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       return view(team, auth, accountId);
     }
     if (action === "preferences") {
-      if (
-        !Array.isArray(input.preferences) ||
-        input.preferences.length < 1 ||
-        input.preferences.length > 2 ||
-        new Set(input.preferences).size !== input.preferences.length ||
-        input.preferences.some((p) => !preferences.includes(p))
-      )
-        fail("선호하는 일을 1~2개 선택해 주세요.");
-      me.preferences = input.preferences;
-      me.role = input.preferences.join(" · ");
+      me.preferences = selectedPreferences(input.preferences);
+      me.role = me.preferences.join(" · ");
     } else if (action === "assign") {
       if (auth.kind !== "leader") fail("팀장만 역할을 추천할 수 있어요.", 403);
       if (!store && !me.preferences.length) fail("먼저 선호하는 일을 선택해 주세요.");
