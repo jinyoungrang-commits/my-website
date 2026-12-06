@@ -34,10 +34,14 @@ export function Landing() {
             <p className="hero-kicker">
               <span /> 대학생을 위한 팀플 서비스
             </p>
-            <h1>
-              다 같이 해서
+            <h1 className="hero-title">
+              <span className="hero-ink" aria-hidden="true">
+                <i /><i /><i /><i /><i /><i />
+              </span>
+              <span className="hero-title-piece">다 같이 해서</span>
               <br />
-              <span className="highlight">더 가치 있는</span> 팀플
+              <span className="highlight hero-title-piece">더 가치 있는</span>{" "}
+              <span className="hero-title-piece">팀플</span>
             </h1>
             <p className="hero-description">
               {IS_HOSTED
