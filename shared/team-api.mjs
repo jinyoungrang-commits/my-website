@@ -467,6 +467,33 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         activityId, link, reflection: text(input.reflection, "팀 회고", 4000),
         updatedAt: new Date().toISOString(),
       };
+    } else if (store && action === "workdocument") {
+      const title = text(input.title, "문서 제목", 100);
+      const { content } = input;
+      if (typeof content !== "string" || content.length > 6000) fail("문서는 6,000자까지 저장할 수 있어요.");
+      team.workDocuments ||= [];
+      const previous = input.id ? team.workDocuments.find(({ id }) => id === input.id) : null;
+      if (input.id && !previous) fail("문서를 찾을 수 없어요.", 404);
+      if (previous && input.version !== previous.version)
+        fail("다른 팀원이 먼저 저장했어요. 최신 내용과 내 초안을 확인해 주세요.", 409);
+      if (!previous && team.workDocuments.length >= 30) fail("공동 문서는 30개까지 만들 수 있어요.", 409);
+      const document = {
+        id: previous?.id || id(), title, content, version: (previous?.version ?? 0) + 1,
+        updatedAt: new Date().toISOString(), updatedBy: me.name,
+      };
+      team.workDocuments = [document, ...team.workDocuments.filter(({ id }) => id !== document.id)];
+    } else if (store && action === "videocall") {
+      const link = text(input.link, "화상회의 링크", 2000, true);
+      if (link) {
+        if (!URL.canParse(link)) fail("Google Meet 또는 Zoom 초대 링크를 입력해 주세요.");
+        const url = new URL(link);
+        const host = url.hostname;
+        if (url.protocol !== "https:" || url.username || url.password || url.port ||
+            !(host === "meet.google.com" || host === "zoom.us" || host.endsWith(".zoom.us") ||
+              host === "zoom.com" || host.endsWith(".zoom.com")))
+          fail("Google Meet 또는 Zoom 초대 링크를 입력해 주세요.");
+      }
+      team.videoCallLink = link;
     } else if (store && action === "reflection") {
       const reflection = text(input.reflection, "내 회고", 4000);
       team.reflections ||= {};

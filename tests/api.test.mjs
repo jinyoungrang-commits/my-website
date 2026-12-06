@@ -132,6 +132,13 @@ test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한
   });
   const task = created.tasks[0];
   assert.equal(task.description, "서비스 비교");
+  const document = (await update("workdocument", { title: "회의록", content: "초안" })).workDocuments[0];
+  const secondVersion = await update("workdocument", { ...document, content: "다른 팀원이 이어서 편집" }, "other");
+  assert.equal(secondVersion.workDocuments[0].version, 2);
+  await assert.rejects(update("workdocument", { ...document, content: "오래된 초안" }), { status: 409 });
+  await assert.rejects(update("workdocument", { ...document, content: "교수님 수정" }, "professor"), { status: 403 });
+  await assert.rejects(update("videocall", { link: "https://meet.google.com.example.com/a" }), { status: 400 });
+  assert.equal((await update("videocall", { link: "https://meet.google.com/abc-defg-hij" })).videoCallLink, "https://meet.google.com/abc-defg-hij");
   const firstMeeting = await update("schedule", { deadline: "2026-12-10", meeting: "2099-12-05" });
   assert.deepEqual(firstMeeting.meetings, ["2099-12-05"]);
   const secondMeeting = await update("meeting", { date: "2099-12-08" });

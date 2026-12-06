@@ -25,6 +25,7 @@ const tabs = [
   ["today", "오늘 우리 팀"],
   ["activity", "활동 기록"],
   ["members", "팀원과 역할"],
+  ...(IS_HOSTED ? [["workspace", "공동 작업"]] : []),
   ["reviews", "상호 평가"],
   ...(IS_HOSTED ? [["feedback", "교수님 피드백"], ["finish", "프로젝트 마무리"]] : []),
   ["invite", "초대"],
@@ -119,8 +120,8 @@ export function Team() {
   const readonly = team?.viewer.kind === "professor";
   const leader = team?.viewer.kind === "leader";
   const visibleTabs = tabs.filter(([key]) => !readonly || key !== "invite");
-  const primaryTabs = IS_HOSTED ? visibleTabs.slice(0, 3) : visibleTabs;
-  const moreTabs = IS_HOSTED ? visibleTabs.slice(3).filter(([key]) => key !== "invite" || leader) : [];
+  const primaryTabs = IS_HOSTED ? visibleTabs.slice(0, 4) : visibleTabs;
+  const moreTabs = IS_HOSTED ? visibleTabs.slice(4).filter(([key]) => key !== "invite" || leader) : [];
   const selectedMore = moreTabs.find(([key]) => key === tab)?.[1];
   const unread = unreadTopics(team?.news, team?.newsSeen);
   const pendingRequests = leader ? team?.professorRequests?.filter(({ status }) => status === "pending").length ?? 0 : 0;
@@ -214,6 +215,7 @@ export function Team() {
             {tab === "today" && (IS_HOSTED ? <TodayDashboard {...recordView} /> : <Today {...shared} />)}
             {tab === "activity" && <Activity {...recordView} />}
             {tab === "members" && <Members {...recordView} />}
+            {tab === "workspace" && <TeamWorkspace {...recordView} />}
             {tab === "reviews" && <Reviews {...shared} />}
             {tab === "feedback" && <ProfessorFeedback {...shared} />}
             {tab === "finish" && <ProjectFinish {...shared} />}
@@ -234,6 +236,94 @@ export function Team() {
       <Footer />
     </>
   );
+}
+
+function TeamWorkspace({ team, readonly, busy, mutate }) {
+  const documents = team.workDocuments ?? [];
+  const [selected, setSelected] = useState(documents[0]?.id ?? "");
+  const [draft, setDraft] = useState(null);
+  const [changingLink, setChangingLink] = useState(false);
+  const current = documents.find(({ id }) => id === selected);
+  const conflict = draft?.id && current && draft.version !== current.version;
+
+  function select(id) {
+    if (draft && !window.confirm("저장하지 않은 초안을 닫을까요?")) return;
+    setDraft(null);
+    setSelected(id);
+  }
+
+  return <div className="stack-form">
+    <section className="card stack-form">
+      <h2>화상회의</h2>
+      <div className="action-row">
+        {team.videoCallLink && <a className="button lime" target="_blank" rel="noopener noreferrer"
+          href={team.videoCallLink}>화상회의 입장</a>}
+        {!readonly && <button type="button" className="button outline" aria-expanded={changingLink}
+          onClick={() => setChangingLink(!changingLink)}>{team.videoCallLink ? "회의 링크 관리" : "회의 링크 등록"}</button>}
+      </div>
+      {!team.videoCallLink && <p>등록된 화상회의 링크가 없어요.</p>}
+      {!readonly && changingLink && <form className="stack-form" key={team.videoCallLink} onSubmit={async (event) => {
+        event.preventDefault();
+        const link = new FormData(event.currentTarget).get("link");
+        if (await mutate("videocall", { link }, "화상회의 링크를 저장했어요.")) setChangingLink(false);
+      }}>
+        <a className="underlined" href="https://meet.google.com/" target="_blank" rel="noopener noreferrer">Google Meet에서 회의 만들기</a>
+        <Field label="Google Meet 또는 Zoom 초대 링크">
+          <input name="link" type="url" maxLength={2000} required defaultValue={team.videoCallLink} placeholder="https://…" />
+        </Field>
+        <div className="action-row">
+          <button className="button small outline" disabled={busy}>링크 저장</button>
+          {team.videoCallLink && <button type="button" className="text-button" disabled={busy} onClick={async () => {
+            if (await mutate("videocall", { link: "" }, "화상회의 링크를 지웠어요.")) setChangingLink(false);
+          }}>링크 지우기</button>}
+        </div>
+      </form>}
+    </section>
+    <div className="two-columns workspace-layout">
+      <section className="card stack-form">
+        <h2>공동 문서</h2>
+        {!readonly && <button type="button" className="button small outline" onClick={() => {
+          if (draft && !window.confirm("저장하지 않은 초안을 닫을까요?")) return;
+          setSelected("");
+          setDraft({ title: "", content: "" });
+        }}>새 문서</button>}
+        {documents.map((document) => <button type="button" className="button outline" key={document.id}
+          aria-pressed={selected === document.id} onClick={() => select(document.id)}>{document.title}</button>)}
+        {!documents.length && <p>아직 공동 문서가 없어요.</p>}
+      </section>
+      {(current || draft) && <section className="card stack-form">
+        {draft && !readonly ? <form className="stack-form" onSubmit={async (event) => {
+          event.preventDefault();
+          const result = await mutate("workdocument", draft, "공동 문서를 저장했어요.");
+          if (result) {
+            setSelected(result.workDocuments[0].id);
+            setDraft(null);
+          }
+        }}>
+          {conflict && <div className="notice" role="status">
+            <p>다른 팀원이 먼저 저장했어요. 아래 초안을 복사한 뒤 최신 내용을 불러와 합쳐 주세요.</p>
+            <details><summary>최신 문서 내용 보기</summary><p className="activity-content">{current.content}</p></details>
+            <button type="button" className="button small outline" onClick={() => select(current.id)}>최신 내용 불러오기</button>
+          </div>}
+          <Field label="문서 제목"><input maxLength={100} required value={draft.title}
+            onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></Field>
+          <Field label="문서 내용"><textarea rows={12} maxLength={6000} value={draft.content}
+            onChange={(event) => setDraft({ ...draft, content: event.target.value })} /></Field>
+          <div className="action-row">
+            <button className="button lime" disabled={busy || Boolean(conflict)}>저장</button>
+            <button type="button" className="button outline" onClick={() => select(selected)}>편집 취소</button>
+          </div>
+        </form> : current && <>
+          <h2>{current.title}</h2>
+          <p className="helper">마지막 편집 · {current.updatedBy}</p>
+          <p className="activity-content">{current.content || "문서에 아직 내용이 없어요."}</p>
+          {!readonly && <button type="button" className="button outline" onClick={() => setDraft({
+            id: current.id, title: current.title, content: current.content, version: current.version,
+          })}>문서 편집</button>}
+        </>}
+      </section>}
+    </div>
+  </div>;
 }
 
 function ProfessorFeedback({ team, readonly, busy, mutate }) {
