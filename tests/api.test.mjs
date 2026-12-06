@@ -135,6 +135,12 @@ test("할 일 결과물 검토, 활동 연결, 개인 회고 권한을 적용한
   const document = (await update("workdocument", { title: "회의록", content: "초안" })).workDocuments[0];
   const secondVersion = await update("workdocument", { ...document, content: "다른 팀원이 이어서 편집" }, "other");
   assert.equal(secondVersion.workDocuments[0].version, 2);
+  const blocks = [{ type: "heading", text: "결정 사항" }, { type: "check", text: "자료 확인", checked: true }];
+  const converted = (await update("workdocument", { id: document.id, title: document.title, version: 2, blocks })).workDocuments[0];
+  assert.deepEqual(converted.blocks, blocks);
+  assert.equal(converted.content, "결정 사항\n[x] 자료 확인");
+  await assert.rejects(update("workdocument", { ...converted, blocks: [{ type: "check", text: "누락" }] }), { status: 400 });
+  await assert.rejects(update("workdocument", { id: converted.id, title: converted.title, version: converted.version, content: "옛 편집기" }), { status: 409 });
   await assert.rejects(update("workdocument", { ...document, content: "오래된 초안" }), { status: 409 });
   await assert.rejects(update("workdocument", { ...document, content: "교수님 수정" }, "professor"), { status: 403 });
   await assert.rejects(update("videocall", { link: "https://meet.google.com.example.com/a" }), { status: 400 });

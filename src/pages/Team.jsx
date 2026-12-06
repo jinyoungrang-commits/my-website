@@ -238,10 +238,72 @@ export function Team() {
   );
 }
 
+const documentTemplates = [
+  { title: "회의록", description: "논의한 내용과 결정 사항을 정리해요.",
+    blocks: [["heading", "논의할 내용"], ["text"], ["heading", "결정한 내용"], ["text"],
+      ["heading", "다음 할 일"], ["check", "담당자와 마감일 정하기"]] },
+  { title: "자료 조사", description: "출처와 핵심 내용을 한곳에 모아요.",
+    blocks: [["heading", "조사 질문"], ["text"], ["heading", "참고 자료와 출처"], ["text"],
+      ["heading", "핵심 내용"], ["text"], ["check", "출처 다시 확인하기"]] },
+  { title: "발표 준비", description: "발표 흐름과 준비할 일을 나눠요.",
+    blocks: [["heading", "핵심 메시지"], ["text"], ["heading", "발표 순서"], ["text"],
+      ["heading", "발표 전 확인"], ["check", "슬라이드 최종 확인"], ["check", "리허설 진행"]] },
+  { title: "빈 문서", description: "필요한 블록을 직접 골라요.", blocks: [["text"]] },
+];
+const blockLabels = { heading: "소제목", text: "메모", check: "체크리스트" };
+const newBlock = (type, text = "", checked = false) => ({ key: crypto.randomUUID(), type, text, checked });
+
+function DocumentBody({ document }) {
+  if (!document.blocks) return <p className="activity-content">{document.content || "문서에 아직 내용이 없어요."}</p>;
+  return <div className="workspace-document-body">
+    {document.blocks.map((block, index) => block.type === "heading" ? <h3 key={index}>{block.text}</h3> :
+      block.type === "check" ? <p key={index} className="workspace-check">
+        <span role="img" aria-label={block.checked ? "완료" : "미완료"}>{block.checked ? "☑" : "☐"}</span>{block.text}
+      </p> : <p key={index} className="activity-content">{block.text}</p>)}
+  </div>;
+}
+
+function DocumentBlocks({ blocks, setBlocks }) {
+  const change = (key, fields) => setBlocks(blocks.map((block) => block.key === key ? { ...block, ...fields } : block));
+  function move(index, direction) {
+    const next = [...blocks];
+    [next[index], next[index + direction]] = [next[index + direction], next[index]];
+    setBlocks(next);
+  }
+  return <div className="workspace-document-body">
+    {blocks.map((block, index) => <div className="workspace-block" key={block.key}>
+      <div className="workspace-block-header">
+        <span>{blockLabels[block.type]}</span>
+        <div className="workspace-block-actions">
+          <button type="button" className="text-button" disabled={index === 0} aria-label={`${index + 1}번째 블록 위로`}
+            onClick={() => move(index, -1)}>위로</button>
+          <button type="button" className="text-button" disabled={index === blocks.length - 1} aria-label={`${index + 1}번째 블록 아래로`}
+            onClick={() => move(index, 1)}>아래로</button>
+          <button type="button" className="text-button" disabled={blocks.length === 1} aria-label={`${index + 1}번째 블록 삭제`}
+            onClick={() => setBlocks(blocks.filter(({ key }) => key !== block.key))}>삭제</button>
+        </div>
+      </div>
+      {block.type === "text" ? <textarea rows={3} value={block.text} maxLength={6000} placeholder="내용을 적어 주세요"
+        aria-label={`${index + 1}번째 메모`} onChange={(event) => change(block.key, { text: event.target.value })} />
+        : <div className="workspace-block-input">
+          {block.type === "check" && <input type="checkbox" checked={block.checked} aria-label={`${index + 1}번째 항목 완료`}
+            onChange={(event) => change(block.key, { checked: event.target.checked })} />}
+          <input value={block.text} maxLength={240} placeholder={block.type === "heading" ? "소제목을 적어 주세요" : "할 일을 적어 주세요"}
+            aria-label={`${index + 1}번째 ${blockLabels[block.type]} 내용`} onChange={(event) => change(block.key, { text: event.target.value })} />
+        </div>}
+    </div>)}
+    <div className="action-row compact" aria-label="문서 블록 추가">
+      {Object.entries(blockLabels).map(([type, label]) => <button type="button" className="button small outline"
+        disabled={blocks.length >= 40} key={type} onClick={() => setBlocks([...blocks, newBlock(type)])}>+ {label}</button>)}
+    </div>
+  </div>;
+}
+
 function TeamWorkspace({ team, readonly, busy, mutate }) {
   const documents = team.workDocuments ?? [];
   const [selected, setSelected] = useState(documents[0]?.id ?? "");
   const [draft, setDraft] = useState(null);
+  const [pickingTemplate, setPickingTemplate] = useState(false);
   const [changingLink, setChangingLink] = useState(false);
   const current = documents.find(({ id }) => id === selected);
   const conflict = draft?.id && current && draft.version !== current.version;
@@ -249,6 +311,7 @@ function TeamWorkspace({ team, readonly, busy, mutate }) {
   function select(id) {
     if (draft && !window.confirm("저장하지 않은 초안을 닫을까요?")) return;
     setDraft(null);
+    setPickingTemplate(false);
     setSelected(id);
   }
 
@@ -284,17 +347,28 @@ function TeamWorkspace({ team, readonly, busy, mutate }) {
         <h2>공동 문서</h2>
         {!readonly && <button type="button" className="button small outline" onClick={() => {
           if (draft && !window.confirm("저장하지 않은 초안을 닫을까요?")) return;
-          setSelected("");
-          setDraft({ title: "", content: "" });
+          setDraft(null);
+          setPickingTemplate(true);
         }}>새 문서</button>}
         {documents.map((document) => <button type="button" className="button outline" key={document.id}
           aria-pressed={selected === document.id} onClick={() => select(document.id)}>{document.title}</button>)}
         {!documents.length && <p>아직 공동 문서가 없어요.</p>}
       </section>
-      {(current || draft) && <section className="card stack-form">
+      {pickingTemplate && !readonly && <section className="card stack-form">
+        <h2>어떤 문서를 만들까요?</h2>
+        <div className="workspace-templates">
+          {documentTemplates.map((template) => <button type="button" key={template.title} onClick={() => {
+            setDraft({ title: template.title === "빈 문서" ? "" : template.title,
+              blocks: template.blocks.map(([type, text]) => newBlock(type, text)) });
+            setPickingTemplate(false);
+          }}><strong>{template.title}</strong><span>{template.description}</span></button>)}
+        </div>
+        <button type="button" className="text-button" onClick={() => setPickingTemplate(false)}>닫기</button>
+      </section>}
+      {(current || draft) && !pickingTemplate && <section className="card stack-form">
         {draft && !readonly ? <form className="stack-form" onSubmit={async (event) => {
           event.preventDefault();
-          const result = await mutate("workdocument", draft, "공동 문서를 저장했어요.");
+          const result = await mutate("workdocument", { ...draft, blocks: draft.blocks.map(({ key, ...block }) => block) }, "공동 문서를 저장했어요.");
           if (result) {
             setSelected(result.workDocuments[0].id);
             setDraft(null);
@@ -302,13 +376,12 @@ function TeamWorkspace({ team, readonly, busy, mutate }) {
         }}>
           {conflict && <div className="notice" role="status">
             <p>다른 팀원이 먼저 저장했어요. 아래 초안을 복사한 뒤 최신 내용을 불러와 합쳐 주세요.</p>
-            <details><summary>최신 문서 내용 보기</summary><p className="activity-content">{current.content}</p></details>
+            <details><summary>최신 문서 내용 보기</summary><DocumentBody document={current} /></details>
             <button type="button" className="button small outline" onClick={() => select(current.id)}>최신 내용 불러오기</button>
           </div>}
           <Field label="문서 제목"><input maxLength={100} required value={draft.title}
             onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></Field>
-          <Field label="문서 내용"><textarea rows={12} maxLength={6000} value={draft.content}
-            onChange={(event) => setDraft({ ...draft, content: event.target.value })} /></Field>
+          <DocumentBlocks blocks={draft.blocks} setBlocks={(blocks) => setDraft({ ...draft, blocks })} />
           <div className="action-row">
             <button className="button lime" disabled={busy || Boolean(conflict)}>저장</button>
             <button type="button" className="button outline" onClick={() => select(selected)}>편집 취소</button>
@@ -316,9 +389,11 @@ function TeamWorkspace({ team, readonly, busy, mutate }) {
         </form> : current && <>
           <h2>{current.title}</h2>
           <p className="helper">마지막 편집 · {current.updatedBy}</p>
-          <p className="activity-content">{current.content || "문서에 아직 내용이 없어요."}</p>
+          <DocumentBody document={current} />
           {!readonly && <button type="button" className="button outline" onClick={() => setDraft({
-            id: current.id, title: current.title, content: current.content, version: current.version,
+            id: current.id, title: current.title, version: current.version,
+            blocks: (current.blocks ?? [{ type: "text", text: current.content }])
+              .map(({ type, text, checked }) => newBlock(type, text, checked)),
           })}>문서 편집</button>}
         </>}
       </section>}

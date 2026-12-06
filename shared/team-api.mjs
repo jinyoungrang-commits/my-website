@@ -469,17 +469,32 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       };
     } else if (store && action === "workdocument") {
       const title = text(input.title, "문서 제목", 100);
-      const { content } = input;
-      if (typeof content !== "string" || content.length > 6000) fail("문서는 6,000자까지 저장할 수 있어요.");
       team.workDocuments ||= [];
       const previous = input.id ? team.workDocuments.find(({ id }) => id === input.id) : null;
       if (input.id && !previous) fail("문서를 찾을 수 없어요.", 404);
       if (previous && input.version !== previous.version)
         fail("다른 팀원이 먼저 저장했어요. 최신 내용과 내 초안을 확인해 주세요.", 409);
       if (!previous && team.workDocuments.length >= 30) fail("공동 문서는 30개까지 만들 수 있어요.", 409);
+      let content = input.content;
+      let blocks;
+      if (input.blocks !== undefined) {
+        if (!Array.isArray(input.blocks) || input.blocks.length < 1 || input.blocks.length > 40)
+          fail("문서에 블록을 1~40개 넣어 주세요.");
+        blocks = input.blocks.map((block) => {
+          if (!block || !["heading", "text", "check"].includes(block.type) || typeof block.text !== "string" ||
+              (block.type === "check" && typeof block.checked !== "boolean"))
+            fail("문서 블록 내용을 확인해 주세요.");
+          return { type: block.type, text: block.text, ...(block.type === "check" ? { checked: block.checked } : {}) };
+        });
+        content = blocks.map((block) => block.type === "check" ? `${block.checked ? "[x]" : "[ ]"} ${block.text}` : block.text).join("\n");
+      } else if (previous?.blocks) {
+        fail("이 문서는 블록으로 작성되었어요. 페이지를 새로고침한 뒤 편집해 주세요.", 409);
+      }
+      if (typeof content !== "string" || content.length > 6000) fail("문서는 6,000자까지 저장할 수 있어요.");
       const document = {
         id: previous?.id || id(), title, content, version: (previous?.version ?? 0) + 1,
         updatedAt: new Date().toISOString(), updatedBy: me.name,
+        ...(blocks ? { blocks } : {}),
       };
       team.workDocuments = [document, ...team.workDocuments.filter(({ id }) => id !== document.id)];
     } else if (store && action === "videocall") {

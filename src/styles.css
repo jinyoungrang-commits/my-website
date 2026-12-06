@@ -1206,6 +1206,34 @@ input[type="checkbox"]:disabled {
 .two-columns.workspace-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); align-items: start; }
 .workspace-layout .button { white-space: normal; overflow-wrap: anywhere; }
 .workspace-layout .button[aria-pressed="true"] { background: #f0f2e9; }
+.workspace-templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px;
+}
+.workspace-templates button {
+  display: grid;
+  gap: 5px;
+  padding: 16px;
+  border: 1px solid #dce1d2;
+  border-radius: 10px;
+  background: #f7f9f3;
+  text-align: left;
+}
+.workspace-templates button:hover { background: #eef3e4; }
+.workspace-templates button span { color: #62685c; }
+.workspace-document-body { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.workspace-document-body h3 { margin-top: 12px; border-bottom: 1px solid #e6e9df; padding-bottom: 6px; }
+.workspace-block { min-width: 0; padding-block: 8px; border-bottom: 1px solid #e6e9df; }
+.workspace-block-header, .workspace-block-input, .workspace-check, .workspace-block-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.workspace-block-header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 6px; }
+.workspace-block-actions .text-button { padding: 4px; }
+.workspace-block-input input[type="checkbox"] { flex: 0 0 auto; }
+.workspace-block-input input:not([type="checkbox"]) { min-width: 0; flex: 1; }
 @media (max-width: 700px) {
   .two-columns.workspace-layout { grid-template-columns: minmax(0, 1fr); }
 }
