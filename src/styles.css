@@ -1122,7 +1122,7 @@ input[type="checkbox"]:disabled {
   margin-bottom: 18px;
 }
 .project-finalize p { margin-top: 6px; }
-.profile-name-field { max-width: 28rem; }
+.profile-department-field { max-width: 28rem; }
 .recent-room-row {
   display: flex;
   align-items: center;
@@ -1133,6 +1133,9 @@ input[type="checkbox"]:disabled {
 .team-narrow {
   max-width: 833px;
   margin-inline: auto;
+}
+.professor-feedback-title {
+  font-size: clamp(22px, 2.5vw, 26px);
 }
 @font-face {
   font-family: "Pretendard";

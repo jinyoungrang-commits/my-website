@@ -191,7 +191,7 @@ export function Team() {
             {team.finalizedAt && <p className="readonly-banner">프로젝트 마무리가 확정되어 팀 기록을 수정할 수 없어요.</p>}
             {tab === "today" && (IS_HOSTED ? <TodayDashboard {...recordView} /> : <Today {...shared} />)}
             {tab === "activity" && <Activity {...recordView} />}
-            {tab === "members" && <Members {...recordView} />}
+            {tab === "members" && <Members {...shared} />}
             {tab === "workspace" && <TeamWorkspace {...recordView} />}
             {tab === "reviews" && <Reviews {...shared} />}
             {tab === "feedback" && <ProfessorFeedback {...shared} />}
@@ -390,7 +390,7 @@ function ProfessorFeedback({ team, readonly, busy, mutate }) {
   return (
     <div className="team-narrow">
       <section className="card stack-form">
-        <h1>교수님 피드백</h1>
+        <h1 className="professor-feedback-title">교수님 피드백</h1>
         {readonly && <form className="stack-form" onSubmit={submit}>
           <Field label="피드백 대상">
             <select name="target">
@@ -571,26 +571,6 @@ function ProjectFinish({ team, me, leader, readonly, mutate, busy, changeTab }) 
           <button className="button outline" disabled={busy}>내 회고 저장</button>
         </form>}
       </section>}
-      <section className="card stack-form">
-        <h2>팀원과 역할</h2>
-        <ul>{team.members.map((member) => {
-          const completed = team.tasks.filter((task) => task.assigneeId === member.id && task.status === "done");
-          return <li key={member.id}><strong>{member.name}</strong> · {member.role} · 완료 {completed.length}개
-            {completed.length > 0 && <ul>{completed.map((task) => <li key={task.id}>
-              {task.title}{task.review?.status === "approved" && <> · 승인됨
-                <ResultDownload team={team} activity={team.activities.find(({ id }) => id === task.review.activityId)} />
-              </>}
-            </li>)}</ul>}
-          </li>;
-        })}</ul>
-        <h2>활동 기록</h2>
-        {team.activities.length ? team.activities.map((item) => <article className="notice" key={item.id}>
-          <strong>{item.title}</strong> · {item.authorName}
-          <p className="activity-content">{item.content}</p>
-          <ResultDownload team={team} activity={item} />
-          {item.link && <a className="underlined" href={item.link} target="_blank" rel="noreferrer">자료 링크 열기</a>}
-        </article>) : <p className="muted">등록된 활동 기록이 없어요.</p>}
-      </section>
     </div>
   );
 }
@@ -1628,6 +1608,7 @@ function Activity({ team, me, readonly, mutate, busy }) {
 }
 function Members({ team, me, leader, readonly, mutate, busy }) {
   const [removing, setRemoving] = useState(null);
+  const recordsLocked = IS_HOSTED && Boolean(team.finalizedAt);
   async function submit(e) {
     e.preventDefault();
     await mutate(
@@ -1647,6 +1628,7 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
               <h3>
                 {member.name} <small>{member.leader ? "팀장" : "팀원"}</small>
               </h3>
+              {IS_HOSTED && member.department && <p>{member.department}</p>}
               <p>{member.role === "선호 선택 중" && IS_HOSTED ? "선호 역할 미선택" : member.role}</p>
               <p>{IS_HOSTED ? `팀 제출일 ${team.deadline}` : `기한 ${member.deadline}`}</p>
               <p className="olive member-count">
@@ -1654,7 +1636,7 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
                 {team.activities.filter((a) => a.authorId === member.id).length}
                 개
               </p>
-              {IS_HOSTED && leader && !member.leader && (
+              {IS_HOSTED && leader && !recordsLocked && !member.leader && (
                 removing === member.id ? (
                   <div className="stack-form">
                     <p className="helper">팀방 접근을 해제하고 기존 팀원 초대 링크를 만료시켜요. 활동 기록은 남아요.</p>
@@ -1674,18 +1656,21 @@ function Members({ team, me, leader, readonly, mutate, busy }) {
           ))}
         </div>
       </section>
-      {!readonly && (
+      {!readonly && me && (
         <form className="card stack-form profile-form" onSubmit={submit}>
           <h2>내 정보 수정</h2>
-          <div className={IS_HOSTED ? "profile-name-field" : "form-grid three"}>
-            <Field label="이름">
+          <div className={recordsLocked ? "profile-department-field" : IS_HOSTED ? "form-grid" : "form-grid three"}>
+            {!recordsLocked && <Field label="이름">
               <input
                 name="name"
                 defaultValue={me.name}
                 required
                 maxLength={40}
               />
-            </Field>
+            </Field>}
+            {IS_HOSTED && <Field label="학과 (선택)" hint="같은 팀방의 팀원과 승인된 교수님이 볼 수 있어요.">
+              <input name="department" defaultValue={me.department} maxLength={60} placeholder="예: 경영학과" />
+            </Field>}
             {!IS_HOSTED && <Field label="역할">
               <input
                 name="role"
@@ -1819,16 +1804,62 @@ function EvaluationProgress({ team }) {
   </section>;
 }
 
-const evaluationCriteria = [
+const originalEvaluationCriteria = [
   ["participation", "참여도"],
   ["responsibility", "책임감"],
   ["communication", "소통"],
 ];
 
+// The five CATME dimensions (Loughry et al., 2007; Ohland et al., 2012).
+const teamworkEvaluationCriteria = [
+  ["contribution", "과업 기여"],
+  ["cooperation", "협력과 의사소통"],
+  ["coordination", "일정·진행 관리"],
+  ["quality", "결과물 품질 관리"],
+  ["skills", "지식·기술 활용"],
+];
+
+const evaluationCriteria = IS_HOSTED ? teamworkEvaluationCriteria : originalEvaluationCriteria;
+
 const evaluationGuides = {
   participation: ["팀 작업에 거의 참여하지 않음", "요청을 받은 뒤 일부 작업에 참여함", "맡은 작업에 꾸준히 참여함", "맡은 일 외에도 필요한 작업을 도움", "필요한 일을 먼저 찾아 팀을 도움"],
   responsibility: ["약속한 일을 마치지 못함", "반복해서 확인한 뒤에야 일을 마침", "맡은 일을 마감에 맞춰 끝냄", "작업을 제때 끝내고 다음 담당자에게 전달함", "일정 문제를 미리 공유하고 해결함"],
   communication: ["진행 상황을 거의 공유하지 않음", "확인을 요청받으면 진행 상황을 답함", "진행 상황과 필요한 내용을 공유함", "변경 사항과 어려움을 먼저 공유함", "의견을 정리하고 팀의 합의를 도움"],
+  contribution: [
+    "맡은 과업의 결과물을 거의 제출하지 않음",
+    "맡은 과업의 일부를 제출함",
+    "맡은 과업을 약속한 범위까지 완료함",
+    "맡은 과업을 마치고 비어 있는 작업을 도와줌",
+    "중요한 작업 공백을 찾아 해결하고 결과를 공유함",
+  ],
+  cooperation: [
+    "필요한 정보를 공유하지 않거나 의견을 묵살함",
+    "요청을 받으면 참여하거나 필요한 정보를 공유함",
+    "필요한 정보를 공유하고 팀원의 의견을 들음",
+    "의견을 고르게 듣고 이견을 정리함",
+    "이견을 조율해 팀이 함께 결정하도록 도움",
+  ],
+  coordination: [
+    "지연이나 변경을 팀에 알리지 않음",
+    "확인을 요청받은 뒤 일정 문제를 알림",
+    "진행 상황을 공유하고 약속한 일정을 지킴",
+    "지연 가능성을 미리 알리고 대안을 제시함",
+    "팀 전체의 일정을 조율해 지연을 예방함",
+  ],
+  quality: [
+    "요구사항이나 오류를 확인하지 않고 제출함",
+    "지적받은 항목 위주로 결과물을 수정함",
+    "요구사항에 맞게 결과물을 점검하고 수정함",
+    "근거를 대조해 누락이나 오류를 미리 보완함",
+    "공통 검토 기준을 마련해 팀 결과물의 완성도를 높임",
+  ],
+  skills: [
+    "필요한 방법이나 도구를 과업에 거의 활용하지 않음",
+    "도움을 받아 필요한 방법이나 도구를 일부 활용함",
+    "과업에 맞는 지식과 도구를 활용해 작업을 완료함",
+    "새로 배운 방법을 적용해 작업의 문제를 해결함",
+    "방법을 개선하고 팀원도 활용할 수 있게 공유함",
+  ],
 };
 
 function evaluationScores(data) {
@@ -1850,17 +1881,23 @@ function EvaluationScoreFields({ scores }) {
   ));
 }
 
+function EvaluationScoreSummary({ scores }) {
+  const criteria = scores.length === teamworkEvaluationCriteria.length ? teamworkEvaluationCriteria : originalEvaluationCriteria;
+  return <p className="score-summary">{criteria.map(([, label], index) => (
+    <span key={label}>{label} <strong>{scores[index]}</strong></span>
+  ))}</p>;
+}
+
 function SelfAssessments({ team, readonly, mutate, busy }) {
   const own = team.selfAssessment;
+  const previousCriteria = own && own.scores.length !== evaluationCriteria.length;
   if (readonly) return <section className="card stack-form">
     <h2>팀원별 자기평가</h2>
     {team.members.map(({ id, name }) => {
       const assessment = team.selfAssessments?.[id];
       return assessment ? <details className="disclosure" key={id}>
         <summary>{name} · 제출 완료</summary>
-        <p className="score-summary">{evaluationCriteria.map(([, label], index) => (
-          <span key={label}>{label} <strong>{assessment.scores[index]}</strong></span>
-        ))}</p>
+        <EvaluationScoreSummary scores={assessment.scores} />
         <p className="activity-content">{assessment.comment}</p>
       </details> : <p key={id}>{name} · 미제출</p>;
     })}
@@ -1870,13 +1907,17 @@ function SelfAssessments({ team, readonly, mutate, busy }) {
     {team.evaluationOpen ? <>
       <p>{own ? "자기평가를 제출했어요. 이제 동료 평가를 작성할 수 있어요." :
         "동료 평가를 시작하기 전에 내가 맡은 일과 팀에 기여한 점을 돌아봐 주세요."}</p>
+      {previousCriteria && <>
+        <p className="helper">기존 항목으로 제출한 점수예요. 수정할 때는 아래 다섯 항목을 선택해 주세요.</p>
+        <EvaluationScoreSummary scores={own.scores} />
+      </>}
       <form className="stack-form" onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         mutate("selfassessment", { scores: evaluationScores(data), comment: data.get("comment") },
           own ? "자기평가를 수정했어요." : "자기평가를 제출했어요.");
       }}>
-        <EvaluationScoreFields scores={own?.scores} />
+        <EvaluationScoreFields scores={previousCriteria ? undefined : own?.scores} />
         <Field label="내가 기여한 점과 다음에 개선할 점">
           <textarea name="comment" maxLength={2000} required defaultValue={own?.comment} />
         </Field>
@@ -1884,9 +1925,7 @@ function SelfAssessments({ team, readonly, mutate, busy }) {
         <button className="button lime" disabled={busy}>{own ? "자기평가 수정" : "자기평가 제출"}</button>
       </form>
     </> : own ? <>
-      <p className="score-summary">{evaluationCriteria.map(([, label], index) => (
-        <span key={label}>{label} <strong>{own.scores[index]}</strong></span>
-      ))}</p>
+      <EvaluationScoreSummary scores={own.scores} />
       <p className="activity-content">{own.comment}</p>
     </> : <p>제출한 자기평가가 없어요.</p>}
   </section>;
@@ -1944,7 +1983,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
                 <h3>
                   {e.targetName}{" "}
                   <small>
-                    평균 {(e.scores.reduce((a, b) => a + b, 0) / 3).toFixed(1)}{" "}
+                    평균 {(e.scores.reduce((a, b) => a + b, 0) / e.scores.length).toFixed(1)}{" "}
                     / 5
                   </small>
                 </h3>
@@ -1952,13 +1991,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
                   {readonly && `작성자 · ${e.authorName} · `}
                   {e.createdAt.slice(0, 10)}
                 </p>
-                <div className="score-summary">
-                  {["참여도", "책임감", "소통"].map((title, i) => (
-                    <span key={title}>
-                      {title} <strong>{e.scores[i]}</strong>
-                    </span>
-                  ))}
-                </div>
+                <EvaluationScoreSummary scores={e.scores} />
                 {e.comment && <p className="activity-content">{e.comment}</p>}
                 {readonly && e.privateComment && <div className="notice"><strong>교수님에게만 전달된 의견</strong>
                   <p className="activity-content">{e.privateComment}</p></div>}
@@ -1970,11 +2003,7 @@ function Reviews({ team, me, readonly, mutate, busy }) {
           <h2>내가 받은 평가</h2>
           {!team.receivedEvaluations.length && <p>공개된 평가가 없어요.</p>}
           {team.receivedEvaluations.map(({ scores, comment }, index) => <article className="evaluation" key={index}>
-            <div className="score-summary">
-              {["참여도", "책임감", "소통"].map((label, scoreIndex) => <span key={label}>
-                {label} <strong>{scores[scoreIndex]}</strong>
-              </span>)}
-            </div>
+            <EvaluationScoreSummary scores={scores} />
             {comment && <p className="activity-content">{comment}</p>}
           </article>)}
         </>}

@@ -414,7 +414,8 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       return view(team, auth, accountId);
     }
     if (auth.kind === "professor") fail("교수님은 열람만 할 수 있어요.", 403);
-    if (store && team.finalizedAt && !["evaluation", "selfassessment", "professor", "invites", "recovery", "finalize", "reopen"].includes(action))
+    const departmentOnly = action === "profile" && Object.hasOwn(input, "department") && Object.keys(input).length === 1;
+    if (store && team.finalizedAt && !departmentOnly && !["evaluation", "selfassessment", "professor", "invites", "recovery", "finalize", "reopen"].includes(action))
       fail("마무리를 확정한 팀방의 기록은 수정할 수 없어요.", 409);
     const me = team.members.find((m) => m.id === auth.member_id);
     if (store && action === "removemember") {
@@ -696,7 +697,8 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
         resultTask.status = "doing";
       }
     } else if (action === "profile") {
-      me.name = text(input.name, "이름", 40);
+      if (!store || !departmentOnly) me.name = text(input.name, "이름", 40);
+      if (store && input.department !== undefined) me.department = text(input.department, "학과", 60, true);
       if (!store || input.role !== undefined) me.role = text(input.role, "역할", 100);
       if (!store) me.deadline = date(input.deadline);
     } else if (store && action === "meeting") {
@@ -729,7 +731,7 @@ export function createApi(db, { randomHex, hashToken, accountTeams = false, stor
       const scores = input.scores;
       if (
         !Array.isArray(scores) ||
-        scores.length !== 3 ||
+        (scores.length !== 3 && (!store || scores.length !== 5)) ||
         scores.some((n) => !Number.isInteger(n) || n < 1 || n > 5)
       )
         fail("각 항목을 1~5점으로 평가해 주세요.");
